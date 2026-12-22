@@ -1,0 +1,3 @@
+#!/bin/sh
+unset $(git rev-parse --local-env-vars)
+npm run -s typecheck && npm run -s lint && npm run -s test:unit

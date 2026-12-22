@@ -47,11 +47,23 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 
 - Worktrees share one Postgres server and differ by database: a server per worktree would need its own process to be kept alive. The `pipe_wt_` prefix comes from the slug, not from `.env`, so cleanup cannot drop the main database; non-local servers are rejected.
 - Test data goes through the real queue with the mock provider, so it follows schema and session format changes without separate fixtures. All seeded runs are finished: otherwise `npm start` would spend a subscription on them.
+- Pull requests are merged with a merge commit, not squashed: `wt:rm` recognizes a merged branch by its commits being in `main`. `gh pr merge --delete-branch` is not used because the branch is still checked out in the worktree. `--match-head-commit` ensures that exactly the approved commit is merged.
 - Dependencies are installed separately, so a branch can change them without affecting the main checkout.
 - The Stop hook checks the checkout the agent is working in, taken from `cwd` in the hook input.
 
+## Session journals
+
+- The agent writes the journal itself: it already has the context, while summarizing the transcript with a separate model call would cost tokens for reading it again. The hook only checks format and freshness.
+- Freshness compares the file's modification time with tool calls in the transcript, so a conversation without work needs no update.
+- The Stop hook blocks once per turn; if the journal is still wrong, it only shows a message, so a session cannot loop.
+- Journals live in the main checkout, so they survive `wt:rm`, are visible from every worktree, and never make `main` dirty.
+
 ## Tests
 
+- Each coverage run writes raw data to its own temporary directory: agents run checks in the same checkout at the same time, and a shared directory silently loses results.
+- Git hooks clear Git's environment variables first: otherwise tests that create temporary repositories would act on this one.
+- Interface tests load `public/app.js` into happy-dom with a fake API and timers sped up 20 times. Layout and styles are not covered; check them with a screenshot.
+- `scripts/local-db.ts` has no test because it uses a fixed port that is busy during development.
 - Tests use the development Postgres server and create their own `pipe_test_*` databases in it, so no test starts a server. They refuse non-local servers and never touch other databases. Databases are dropped after each file; those left by an interrupted run are dropped by a later run once they are an hour old.
 - `test/worktree.test.ts` adds a random tag to its slugs, because it creates and drops `pipe_wt_*` databases next to those of real worktrees.
 - `test/invariants.test.ts` runs random queue operations and checks the invariants after each one. A database trigger catches transitions outside `TRANSITIONS`, whatever code makes them. The sequence depends only on the seed; delays are disabled and the timeout is long, so the clock does not affect it.

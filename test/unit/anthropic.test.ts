@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
-import { AnthropicProvider } from "../src/llm/anthropic.ts";
-import { FatalError, type CompletionRequest } from "../src/llm/types.ts";
+import { AnthropicProvider } from "../../src/llm/anthropic.ts";
+import { FatalError, type CompletionRequest } from "../../src/llm/types.ts";
 
 let status = 200;
 let received: { body: any; beta: string | undefined };
@@ -55,4 +55,15 @@ test("ошибки запроса не повторяются, перегруз�
   await assert.rejects(new AnthropicProvider().complete(request()), FatalError);
   status = 529;
   await assert.rejects(new AnthropicProvider().complete(request()), (e) => !(e instanceof FatalError));
+});
+
+test("без ключа и входа ошибка объясняет, что сделать, и не повторяется", async () => {
+  const saved = { ...process.env };
+  Object.assign(process.env, { ANTHROPIC_API_KEY: "", ANTHROPIC_CONFIG_DIR: "/нет", HOME: "/нет" });
+  delete process.env.ANTHROPIC_AUTH_TOKEN;
+  try {
+    await assert.rejects(new AnthropicProvider().complete(request()), (err: Error) => err instanceof FatalError && /ant auth login/.test(err.message));
+  } finally {
+    Object.assign(process.env, saved);
+  }
 });

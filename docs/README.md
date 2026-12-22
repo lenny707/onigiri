@@ -43,9 +43,28 @@ To clean up, stop its server and run this from the main checkout:
 npm run wt:rm -- run-search
 ```
 
-It drops the database, removes the worktree, and deletes the branch if it is merged into `main`; an unmerged branch is kept. It refuses to run while the server is up or while there are uncommitted changes; `--force` discards those changes. It is safe to repeat after a partial cleanup. The process from request to merge is described in [CLAUDE.md](../CLAUDE.md).
+It drops the database, removes the worktree, and deletes the branch if it is merged into `main`; an unmerged branch is kept. It refuses to run while the server is up or while there are uncommitted changes; `--force` discards those changes. It is safe to repeat after a partial cleanup. Update local `main` first (`git pull --ff-only`), otherwise a branch merged on GitHub still looks unmerged.
+
+Features reach `main` only through pull requests, which the agent opens and merges with the [GitHub CLI](https://cli.github.com/) after the user approves. The process is described in [CLAUDE.md](../CLAUDE.md).
 
 `npm run db:seed` adds the same test runs to any empty database.
+
+## Checks
+
+| When | What runs |
+|---|---|
+| `git commit` | types, linters, unit tests (`test/unit/`, no database) |
+| `git push`, end of an agent's turn, CI | `npm run check`: types, linters, all tests, 90% coverage |
+
+Git hooks live in [`.githooks/`](../.githooks/) and are enabled by `npm install`. Pushing needs a running Postgres; deleting a remote branch skips the checks. Coverage is measured over `src`, `scripts`, and `public`; the threshold is in [`.c8rc.json`](../.c8rc.json).
+
+## Session journals
+
+Each Claude Code session keeps one Markdown file in `.claude/sessions/` of the main checkout, up to 2,000 words: task, solution, type of change, problems, suggested improvements, and about ten tags. The `SessionStart` hook creates it, the agent fills it in, and the `Stop` hook asks for an update if there was work after the last one. When the topic is set, the file is renamed to `<date>-<topic>-<session>.md`. Journals are local and ignored by Git. To find past experience:
+
+```bash
+grep -il "postgres" .claude/sessions/*.md
+```
 
 ## Choosing a provider
 

@@ -11,8 +11,8 @@ esac
 [ -d node_modules ] || { echo '{"systemMessage":"Проверка пропущена: выполните npm install"}'; exit 0; }
 
 stamp=node_modules/.cache/check-ok
-sources=(src test scripts roles package.json tsconfig.json config.json .oxlintrc.json)
-if [ -f "$stamp" ] && [ -z "$(find "${sources[@]}" -newer "$stamp" -print -quit)" ]; then exit 0; fi
+sources=(src test scripts public roles .githooks .claude/hooks package.json tsconfig.json .oxlintrc.json .c8rc.json)
+if [ -f "$stamp" ] && [ -z "$(find "${sources[@]}" -newer "$stamp" -print -quit 2>/dev/null)" ]; then exit 0; fi
 
 mkdir -p "$(dirname "$stamp")"
 touch "$stamp.start"

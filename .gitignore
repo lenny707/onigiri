@@ -3,6 +3,7 @@ node_modules
 .pgdata
 .claude/settings.local.json
 .claude/worktrees
+.claude/sessions
 dist/
 coverage/
 *.log
