@@ -6,17 +6,17 @@ import { Session } from "../src/db/entities.ts";
 import { Logger } from "../src/logger.ts";
 import { LeaseLostError, TaskQueue, type ClaimedTask, type NewSubTask } from "../src/queue.ts";
 import { TRANSITIONS } from "../src/transitions.ts";
-import { makeConfig, startPostgres } from "./support.ts";
+import { makeConfig, openPostgres } from "./support.ts";
 
 const SEEDS = process.env.SEED ? [Number(process.env.SEED)] : Array.from({ length: 20 }, (_, i) => i + 1);
 const STEPS = 60;
 const USAGE = { inputTokens: 1, outputTokens: 1 };
 
-let pg: Awaited<ReturnType<typeof startPostgres>>;
+let pg: Awaited<ReturnType<typeof openPostgres>>;
 before(async () => {
-  pg = await startPostgres();
+  pg = await openPostgres();
 });
-after(() => pg.stop());
+after(() => pg.close());
 
 const INVARIANTS: Record<string, string> = {
   "waiting только при незаконченных суб-задачах": `

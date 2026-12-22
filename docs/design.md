@@ -36,5 +36,6 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 
 ## Tests
 
+- Tests use the development Postgres server and create their own `pipe_test_*` databases in it, so no test starts a server. They refuse non-local servers and never touch other databases. Databases are dropped after each file; those left by an interrupted run are dropped by a later run once they are an hour old.
 - `test/invariants.test.ts` runs random queue operations and checks the invariants after each one. A database trigger catches transitions outside `TRANSITIONS`, whatever code makes them. The sequence depends only on the seed; delays are disabled and the timeout is long, so the clock does not affect it.
 - Session fixtures deliberately use non-alphabetical key order to detect a switch to `jsonb`.

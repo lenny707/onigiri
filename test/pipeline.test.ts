@@ -6,18 +6,18 @@ import { createApp, type App } from "../src/app.ts";
 import { Agent, Run, Session, Task } from "../src/db/entities.ts";
 import { FatalError, type Completion, type CompletionRequest, type ToolResult } from "../src/llm/types.ts";
 import { loadRoles } from "../src/roles.ts";
-import { makeConfig, startPostgres } from "./support.ts";
+import { makeConfig, openPostgres } from "./support.ts";
 
 type Script = (req: CompletionRequest) => Promise<Completion> | Completion;
 
-let pg: Awaited<ReturnType<typeof startPostgres>>;
+let pg: Awaited<ReturnType<typeof openPostgres>>;
 let databaseUrl: string;
 const apps: App[] = [];
 
 before(async () => {
-  pg = await startPostgres();
+  pg = await openPostgres();
 });
-after(() => pg.stop());
+after(() => pg.close());
 afterEach(async () => {
   for (const app of apps.splice(0)) await app.stop();
 });

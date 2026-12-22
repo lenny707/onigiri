@@ -1,34 +1,39 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import EmbeddedPostgres from "embedded-postgres";
+import { existsSync } from "node:fs";
+import pg from "pg";
 import { parseConfig, type Config } from "../src/config.ts";
+import { DEFAULT_DATABASE_URL } from "../src/db/data-source.ts";
 
-export async function startPostgres() {
-  const dir = mkdtempSync(join(tmpdir(), "pipe-test-"));
-  const port = await new Promise<number>((resolve) => {
-    const server = createServer().listen(0, "127.0.0.1", () => {
-      const free = (server.address() as AddressInfo).port;
-      server.close(() => resolve(free));
-    });
+if (existsSync(".env")) process.loadEnvFile(".env");
+
+const PREFIX = "pipe_test_";
+const ABANDONED_AFTER_MS = 3_600_000;
+
+export async function openPostgres() {
+  const urlOf = (database: string) => Object.assign(new URL(process.env.DATABASE_URL || DEFAULT_DATABASE_URL), { pathname: `/${database}` }).href;
+  const { hostname } = new URL(urlOf("postgres"));
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(hostname)) throw new Error(`Тесты создают базы только на локальном Postgres, а DATABASE_URL указывает на ${hostname}`);
+  const client = new pg.Client({ connectionString: urlOf("postgres") });
+  await client.connect().catch((err: { code?: string }) => {
+    throw err.code === "ECONNREFUSED" ? new Error("Postgres недоступен. Запустите `npm run db` (Docker) или `npm run db:local`.") : err;
   });
-  const pg = new EmbeddedPostgres({
-    databaseDir: join(dir, "data"), user: "pipe", password: "pipe", port, persistent: true,
-    initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: () => {},
-  });
-  await pg.initialise();
-  await pg.start();
+  const drop = (name: string) => client.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+  const existing = await client.query<{ datname: string }>("SELECT datname FROM pg_database");
+  for (const { datname } of existing.rows) {
+    const created = /^pipe_test_(\d+)_[\da-f]{32}$/.exec(datname)?.[1];
+    if (created && Date.now() - Number(created) > ABANDONED_AFTER_MS) await drop(datname);
+  }
+  const names: string[] = [];
   return {
     async createDatabase(): Promise<string> {
-      const name = `t_${randomUUID().replaceAll("-", "")}`;
-      await pg.createDatabase(name);
-      return `postgres://pipe:pipe@127.0.0.1:${port}/${name}`;
+      const name = `${PREFIX}${Date.now()}_${randomUUID().replaceAll("-", "")}`;
+      await client.query(`CREATE DATABASE ${name}`);
+      names.push(name);
+      return urlOf(name);
     },
-    async stop(): Promise<void> {
-      await pg.stop();
-      rmSync(dir, { recursive: true, force: true });
+    async close(): Promise<void> {
+      for (const name of names) await drop(name);
+      await client.end();
     },
   };
 }

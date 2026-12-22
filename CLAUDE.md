@@ -4,7 +4,7 @@
 
 ## Команды
 
-- `npm run check` — типы, линтер, тесты. Должно проходить перед завершением работы; это же запускают Stop-хук и CI.
+- `npm run check` — типы, линтер, тесты. Должно проходить перед завершением работы; это же запускают Stop-хук и CI. Нужен запущенный Postgres, тот же, что для разработки.
 - `npm run lint`, `npm run typecheck`, `npx tsx --test test/pipeline.test.ts` — по отдельности.
 - `npm run start:mock` — запуск без модели (нужен Postgres: `npm run db` или `npm run db:local`).
 - `npm run dev`, `npm run dev:mock` — то же с перезапуском при изменении кода, `config.json`, ролей и `.env`.
