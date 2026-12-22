@@ -1,10 +1,10 @@
-const $ = (id) => document.getElementById(id);
+import { $, PROVIDERS, api, dateTime, h, time } from "./dom.js";
+import { openSettings, syncSettings, whenSaved } from "./settings.js";
+
 const STATUS = {
   queued: "в очереди", running: "в работе", waiting: "на паузе",
   completed: "готово", failed: "ошибка", cancelled: "отменено",
 };
-
-const PROVIDERS = { "claude-cli": "Claude", anthropic: "Claude API", "codex-cli": "ChatGPT", mock: "Заглушка" };
 
 let config;
 let clockSkew = 0;
@@ -15,24 +15,6 @@ let historyLimit = HISTORY_PAGE;
 let refreshing = false;
 let refreshAgain = false;
 const rendered = new Map();
-
-function h(tag, props = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (value == null || value === false) continue;
-    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
-    else el.setAttribute(key, value === true ? "" : value);
-  }
-  el.append(...children.flat().filter((c) => c != null && c !== false));
-  return el;
-}
-
-async function api(path, options) {
-  const res = await fetch(path, options);
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? `Ошибка ${res.status}`);
-  return body;
-}
 
 function paint(target, data, build) {
   const key = JSON.stringify(data);
@@ -48,12 +30,6 @@ function paint(target, data, build) {
   if (focus) target.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
 }
 
-const time = (value) => new Date(value).toLocaleTimeString("ru");
-function dateTime(value) {
-  const date = new Date(value);
-  if (date.toDateString() === new Date().toDateString()) return time(value);
-  return date.toLocaleString("ru", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-}
 const status = (value) => h("span", { class: `status s-${value}` }, STATUS[value]);
 
 function duration(ms) {
@@ -92,12 +68,16 @@ function renderCounts({ tasks, agents }) {
   paint($("counts"), items, () => items.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, String(value)))));
 }
 
-function renderPool({ agents, tasks }) {
-  paint($("pool"), [agents.map((a) => [a.id, a.taskId, a.busySince]), tasks.map((t) => [t.id, t.title])], () => {
+function renderPool({ agents, tasks, configVersion }) {
+  paint($("pool"), [configVersion, agents.map((a) => [a.id, a.taskId, a.busySince]), tasks.map((t) => [t.id, t.title])], () => {
     if (agents.length === 0) return h("p", { class: "empty" }, "Агенты ещё не запущены.");
-    const groups = Map.groupBy ? Map.groupBy(agents, (a) => a.model) : agents.reduce((m, a) => m.set(a.model, [...(m.get(a.model) ?? []), a]), new Map());
-    return h("div", { class: "pool" }, [...groups].map(([model, slots]) =>
-      h("div", { class: "pool-group" }, h("p", {}, `${PROVIDERS[slots[0].provider] ?? slots[0].provider} · ${model}`), h("div", { class: "slots" }, slots.map((agent) => {
+    const groups = new Map();
+    for (const agent of agents) {
+      const key = `${agent.configVersion} ${agent.model}`;
+      groups.set(key, [...(groups.get(key) ?? []), agent]);
+    }
+    return h("div", { class: "pool" }, [...groups.values()].map((slots) =>
+      h("div", { class: "pool-group" }, h("p", {}, `${PROVIDERS[slots[0].provider] ?? slots[0].provider} · ${slots[0].model}${slots[0].configVersion === configVersion ? "" : ` · версия ${slots[0].configVersion}`}`), h("div", { class: "slots" }, slots.map((agent) => {
         const task = tasks.find((t) => t.id === agent.taskId);
         if (!task) return h("div", { class: "slot" }, h("span", { class: "slot-head" }, agent.id), "свободен");
         return h("button", { class: "slot busy", "data-key": `slot-${agent.id}`, onclick: () => openTask(task.id) },
@@ -137,7 +117,8 @@ function renderRun(run) {
       h("h2", {}, "Сессия ", status(run.status)),
       h("div", { class: "form-row" },
         run.status === "running" && h("button", { class: "danger", "data-key": "cancel", onclick: (e) => cancelRun(run.id, e.currentTarget) }, "Отменить"))),
-    h("p", { class: "facts" }, h("span", {}, `Начата ${dateTime(run.createdAt)}`), run.finishedAt && h("span", {}, `Закончена ${dateTime(run.finishedAt)}`)),
+    h("p", { class: "facts" }, h("span", {}, `Начата ${dateTime(run.createdAt)}`), run.finishedAt && h("span", {}, `Закончена ${dateTime(run.finishedAt)}`),
+      run.configVersion && h("button", { class: "link", "data-key": "config", onclick: () => openSettings(run.configVersion) }, `Версия конфига ${run.configVersion}`)),
     h("p", { class: "prompt", "data-scroll": "prompt" }, run.prompt),
     taskTable(run.tasks, { tree: true }),
     run.output && h("h3", {}, "Вывод оркестратора"),
@@ -185,6 +166,7 @@ async function refresh() {
       runId && api(`/api/runs/${encodeURIComponent(runId)}`),
     ]);
     $("offline").hidden = true;
+    if (config && state.configVersion > config.version) void loadConfig().catch(() => {});
     clockSkew = new Date(state.now) - Date.now();
     renderCounts(state);
     renderPool(state);
@@ -261,6 +243,8 @@ $("search").addEventListener("input", () => {
   historyLimit = HISTORY_PAGE;
   refresh();
 });
+$("edit-config").addEventListener("click", () => openSettings());
+whenSaved(() => loadConfig().catch(() => {}));
 showView();
 
 $("new-run").addEventListener("submit", async (e) => {
@@ -293,12 +277,18 @@ setInterval(() => {
 }, 1000);
 
 async function loadConfig() {
-  config = await api("/api/config");
+  const next = await api("/api/config");
+  if (config && next.version < config.version) return;
+  const chosen = config && $("model").value !== config.config.orchestrator.model ? $("model").value : null;
+  config = next;
+  syncSettings(config);
+  const models = config.config.pool;
+  const selected = models.some((m) => m.model === chosen) ? chosen : config.config.orchestrator.model;
   $("mock").hidden = !config.mock;
-  const providers = [...new Set(config.models.map((m) => m.provider))];
+  const providers = [...new Set(models.map((m) => m.provider))];
   $("model").replaceChildren(...providers.map((provider) => h("optgroup", { label: PROVIDERS[provider] ?? provider },
-    config.models.filter((m) => m.provider === provider).map(({ model }) =>
-      h("option", { value: model, selected: model === config.orchestrator.model }, model)))));
+    models.filter((m) => m.provider === provider).map(({ model }) =>
+      h("option", { value: model, selected: model === selected }, model)))));
 }
 
 (async function loop() {

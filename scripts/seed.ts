@@ -1,6 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { DEFAULT_DATABASE_URL } from "../src/db/data-source.ts";
 import { Run } from "../src/db/entities.ts";
 import { MockProvider } from "../src/llm/mock.ts";
@@ -20,15 +19,13 @@ const provider: LlmProvider = {
   },
 };
 
-const config = loadConfig();
-const { role, model } = config.orchestrator;
 const app = await createApp({
-  config,
-  roles: loadRoles(config),
+  roles: loadRoles(),
   databaseUrl: process.env.DATABASE_URL || DEFAULT_DATABASE_URL,
   providers: { "claude-cli": provider, "codex-cli": provider, anthropic: provider, mock: provider },
   quiet: true,
 });
+const { role, model } = app.configs.current.config.orchestrator;
 try {
   const runs = app.db.getRepository(Run);
   if ((await runs.count()) > 0) throw new Error("В базе уже есть запуски, тестовые данные добавляются только в пустую базу");

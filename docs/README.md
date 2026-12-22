@@ -17,7 +17,7 @@ Open http://127.0.0.1:3000. Migrations create the tables at startup. Without Doc
 
 The local CLIs use your subscriptions; for a server used by others, configure `provider: "anthropic"` and `ANTHROPIC_API_KEY` in `.env`. If a CLI is missing or signed out, the server still starts and logs a warning; remove its groups from `pool` if you do not need them.
 
-For development, `npm run dev` (or `npm run dev:mock`) restarts the server when source files, `config.json`, `roles/*.md`, or `.env` change; unfinished tasks return to the queue. Files in `public/` need only a page reload.
+For development, `npm run dev` (or `npm run dev:mock`) restarts the server when source files, `roles/*.md`, or `.env` change; unfinished tasks return to the queue. Files in `public/` need only a page reload.
 
 In the interface, a session is one run with its tasks and model dialogs. "Новая сессия" opens the form for a new one; the sidebar lists past sessions with search.
 
@@ -49,7 +49,7 @@ It drops the database, removes the worktree, and deletes the branch if it is mer
 
 ## Choosing a provider
 
-Pick a model in the run form, where models are grouped by provider, or pass `model` to `POST /api/runs`. `orchestrator.model` in `config.json` is the default. The chosen model runs the orchestrator. Its `subAgentModel` runs the sub-agents, so by default a ChatGPT run stays on ChatGPT and a Claude run stays on Claude. This is a default, not a restriction: the orchestrator can request any model in the pool, and a role with its own `model` keeps it. To forbid mixing, keep only one provider in `pool`.
+Pick a model in the run form, where models are grouped by provider, or pass `model` to `POST /api/runs`. `orchestrator.model` in the config is the default. The chosen model runs the orchestrator. Its `subAgentModel` runs the sub-agents, so by default a ChatGPT run stays on ChatGPT and a Claude run stays on Claude. This is a default, not a restriction: the orchestrator can request any model in the pool, and a role with its own `model` keeps it. To forbid mixing, keep only one provider in `pool`.
 
 ## Architecture
 
@@ -92,13 +92,21 @@ Any unfinished task can be cancelled (`cancelled`). The `tasks` table stores rol
 
 ## Configuration
 
-See [`config.json`](../config.json). `pool` defines model slots and providers; `orchestrator` sets spawn limits; `subAgents.defaultModel` selects a fallback model; `queue` controls stale leases and retries; `limits` controls turns and API tokens. Providers are `claude-cli`, `codex-cli` (ChatGPT), `anthropic`, and `mock`. Each model may appear in `pool` once. An optional `subAgentModel` on a pool group overrides `subAgents.defaultModel` for sub-agents started by that group; the order is the orchestrator's explicit choice, the role's `model`, `subAgentModel`, then `subAgents.defaultModel`. `codex debug models` lists the available ChatGPT models. Set `CLAUDE_BIN` in `.env` if Claude is outside `PATH` and `~/.local/bin`, and `CODEX_BIN` if Codex is outside `PATH`.
+The config lives only in the database. Press "Настроить" next to the pool in the interface; edits are saved automatically (see [Config versions](#config-versions)). An empty database starts with `DEFAULT_CONFIG` from [`src/config.ts`](../src/config.ts). The listening address is not part of it: set `PORT` (3000) and `BIND_HOST` (`127.0.0.1`) in `.env`. `pool` defines model slots and providers; `orchestrator` sets spawn limits; `subAgents.defaultModel` selects a fallback model; `queue` controls stale leases and retries; `limits` controls turns and API tokens. Providers are `claude-cli`, `codex-cli` (ChatGPT), `anthropic`, and `mock`. Each model may appear in `pool` once. An optional `subAgentModel` on a pool group overrides `subAgents.defaultModel` for sub-agents started by that group; the order is the orchestrator's explicit choice, the role's `model`, `subAgentModel`, then `subAgents.defaultModel`. `codex debug models` lists the available ChatGPT models. Set `CLAUDE_BIN` in `.env` if Claude is outside `PATH` and `~/.local/bin`, and `CODEX_BIN` if Codex is outside `PATH`.
+
+### Config versions
+
+Every change creates an immutable version in the `config_versions` table. A session records the current version when it is created and runs on it until it ends; later changes never affect it. New sessions use the latest version. The session page links to its version, and any older version can be restored, which saves it as a new one.
+
+Each version in use has its own agents, named like `sonnet@v3-1`, which take tasks only from sessions of that version. Models, providers, agent counts, spawn limits, turns, tokens, retries, and lease timings therefore stay the same for the whole session. Agents of an old version stop when its last session ends. While sessions of several versions run at once, their agent counts add up, and so does the load on your subscriptions.
+
+Role files are not versioned: a task keeps the prompt and tools from its start, but a sub-agent started later uses the current role file.
 
 Each `codex-cli` turn is a separate ephemeral `codex exec` in an empty directory with a read-only sandbox. User configuration, shell access, plugins, skills, and Codex's own sub-agents are disabled: otherwise the model would call the built-in `spawn_agent` instead of the queue. `OPENAI_*` and `CODEX_*` variables, except `CODEX_HOME`, are not passed on, so Codex always uses its own login. Codex reports errors only as text, so sign-in, usage-limit, and invalid-request errors are recognized by message and fail immediately; all others are retried.
 
 Roles are Markdown files in [`roles/`](../roles/), with frontmatter fields `name`, `description`, and optional `model` and `tools`. A new provider implements `complete` from [`src/llm/types.ts`](../src/llm/types.ts) and is registered in `src/app.ts` and `src/config.ts`.
 
-Multiple servers can share a database when each has its own `INSTANCE_ID` and `PORT`. The server has no authentication and binds to `127.0.0.1` by default.
+Multiple servers can share a database when each has its own `INSTANCE_ID` and `PORT`. They also share the config versions, so each runs the whole pool of every version in use. The server has no authentication and binds to `127.0.0.1` by default.
 
 ## API
 
@@ -109,6 +117,10 @@ Multiple servers can share a database when each has its own `INSTANCE_ID` and `P
 | `GET` | `/api/runs/:id` | Read a run, output, and tasks |
 | `POST` | `/api/runs/:id/cancel` | Cancel a run |
 | `GET` | `/api/tasks/:id` | Read a task, result, and session |
+| `GET` | `/api/config` | Read the current config version and roles |
+| `PUT` | `/api/config` | Save `{ "baseVersion": 3, "config": {…} }` as a new version; `409` if version 3 is no longer current |
+| `GET` | `/api/config/versions?limit=` | List versions, newest first |
+| `GET` | `/api/config/versions/:version` | Read one version |
 | `GET` | `/api/state` | Read pool and queue |
 | `GET` | `/api/logs?runId=&taskId=&limit=` | Read operation logs |
 

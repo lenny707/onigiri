@@ -9,7 +9,7 @@
   "scripts": {
     "start": "tsx src/main.ts",
     "start:mock": "LLM_PROVIDER=mock tsx src/main.ts",
-    "dev": "tsx watch --clear-screen=false --include config.json --include \"roles/*.md\" --include .env src/main.ts",
+    "dev": "tsx watch --clear-screen=false --include \"roles/*.md\" --include .env src/main.ts",
     "dev:mock": "LLM_PROVIDER=mock npm run dev",
     "db": "docker compose up -d --wait",
     "db:local": "tsx scripts/local-db.ts",
@@ -19,7 +19,7 @@
     "migration:generate": "tsx node_modules/typeorm/cli.js migration:generate -d src/db/data-source.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --type-aware --deny-warnings src test scripts && node scripts/lint-policy.mjs",
-    "test": "tsx --test test/*.test.ts",
+    "test": "tsx --test test/unit/*.test.ts test/*.test.ts",
     "check": "npm run typecheck && npm run lint && npm test"
   },
   "dependencies": {
@@ -37,6 +37,7 @@
     "@types/node": "^20.19.43",
     "@types/pg": "^8.23.1",
     "embedded-postgres": "^19.0.0-beta.20",
+    "happy-dom": "^21.0.4",
     "oxlint": "^1.99.0",
     "oxlint-tsgolint": "^7.1.2000",
     "typescript": "^7.1.2"

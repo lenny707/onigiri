@@ -18,6 +18,15 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 - A truncated or refused reply may contain an incomplete tool call, so it is never executed.
 - Web search uses `allowed_callers: ["direct"]`: otherwise a code execution container would have to be stored in the session.
 
+## Config versions
+
+- Versions are never edited in place, even unused ones: a session may pin a version at the same moment it is being saved. Saves are serialized by an advisory lock, and `baseVersion` prevents one browser tab from silently overwriting another.
+- Slots belong to a version instead of being shared, so an edit cannot take agents away from a running session. The cost is that agent counts of versions in use add up.
+- Lease timings come from the pinned version on both sides, in the heartbeat and in `reapStale`. Otherwise lowering `staleAfterMs` would take tasks away from live agents that still use an old `heartbeatMs`. Pool upkeep and expiry of agent rows use constants for the same reason.
+- `PORT` and `BIND_HOST` stay in the environment: the server needs them before anyone can edit the config, and the unauthenticated interface must not be able to expose itself to the network.
+- `LLM_PROVIDER=mock` replaces providers when the server is assembled and is not stored, so a mock run does not leave a mock config in a shared database.
+- `NOTIFY` spreads a new version between servers; pool upkeep checks it again every two seconds in case the notification was missed.
+
 ## Providers
 
 - The internal dialog format is the Messages API format; other providers convert it themselves.

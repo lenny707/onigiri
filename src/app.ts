@@ -1,20 +1,22 @@
 import type { FastifyInstance } from "fastify";
 import type { DataSource } from "typeorm";
 import { createApi } from "./api.ts";
-import type { Config } from "./config.ts";
+import { ConfigStore } from "./config-store.ts";
+import type { PoolConfig } from "./config.ts";
 import { createDataSource } from "./db/data-source.ts";
 import { AnthropicProvider } from "./llm/anthropic.ts";
 import { ClaudeCliProvider } from "./llm/claude-cli.ts";
 import { CodexCliProvider } from "./llm/codex-cli.ts";
 import { MockProvider } from "./llm/mock.ts";
-import { Logger } from "./logger.ts";
+import { errorText, Logger } from "./logger.ts";
 import { AgentPool, type PoolDeps } from "./pool.ts";
 import { TaskQueue } from "./queue.ts";
-import type { Roles } from "./roles.ts";
+import { checkRoles, type Roles } from "./roles.ts";
 import { TaskRunner } from "./runner.ts";
 
 export interface App {
   db: DataSource;
+  configs: ConfigStore;
   queue: TaskQueue;
   pool: AgentPool;
   api: FastifyInstance;
@@ -22,28 +24,47 @@ export interface App {
 }
 
 export async function createApp(opts: {
-  config: Config;
+  initialConfig?: PoolConfig;
   roles: Roles;
   databaseUrl: string;
   providers?: Partial<PoolDeps["providers"]>;
+  mock?: boolean;
   quiet?: boolean;
 }): Promise<App> {
-  const { config, roles, databaseUrl } = opts;
+  const { roles, databaseUrl, mock = false } = opts;
   const db = await createDataSource(databaseUrl).initialize();
   const log = new Logger(db, opts.quiet);
-  const queue = new TaskQueue(db, config, log);
-  const runner = new TaskRunner(queue, config, roles, log);
-  const cli = { "claude-cli": new ClaudeCliProvider(), "codex-cli": new CodexCliProvider() };
-  const providers = { ...cli, anthropic: new AnthropicProvider(), mock: new MockProvider(), ...opts.providers };
-  for (const name of ["claude-cli", "codex-cli"] as const) {
-    if (opts.providers?.[name] || !config.pool.some((p) => p.provider === name)) continue;
-    const problem = await cli[name].problem();
-    if (problem) await log.warn(`${name}.problem`, problem);
+  const configs = new ConfigStore(db);
+  await configs.init(opts.initialConfig);
+  try {
+    checkRoles(configs.current.config, roles);
+  } catch (err) {
+    await log.warn("config.roles", errorText(err));
   }
-  const pool = new AgentPool({ db, databaseUrl, config, queue, runner, log, providers });
-  const api = await createApi({ db, config, roles, queue });
+  const queue = new TaskQueue(db, configs, log);
+  const runner = new TaskRunner(queue, roles, log);
+  const cli = { "claude-cli": new ClaudeCliProvider(), "codex-cli": new CodexCliProvider() };
+  const stub = new MockProvider();
+  const providers = {
+    ...(mock ? { "claude-cli": stub, "codex-cli": stub, anthropic: stub } : { ...cli, anthropic: new AnthropicProvider() }),
+    mock: stub,
+    ...opts.providers,
+  };
+  const checked = new Set<string>();
+  const checkProviders = async ({ pool: entries }: PoolConfig) => {
+    for (const name of ["claude-cli", "codex-cli"] as const) {
+      if (mock || opts.providers?.[name] || checked.has(name) || !entries.some((p) => p.provider === name)) continue;
+      checked.add(name);
+      const problem = await cli[name].problem();
+      if (problem) await log.warn(`${name}.problem`, problem);
+    }
+  };
+  await checkProviders(configs.current.config);
+  const pool = new AgentPool({ db, databaseUrl, configs, queue, runner, log, providers });
+  const api = await createApi({ db, configs, roles, queue, mock, onConfigSaved: checkProviders });
   return {
     db,
+    configs,
     queue,
     pool,
     api,

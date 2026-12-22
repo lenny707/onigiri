@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { loadConfig } from "../src/config.ts";
+import { DEFAULT_CONFIG } from "../src/config.ts";
 import { ClaudeCliProvider, cleanEnv } from "../src/llm/claude-cli.ts";
 import { renderHistory } from "../src/llm/cli.ts";
 import { FatalError, type CompletionRequest } from "../src/llm/types.ts";
@@ -16,8 +16,8 @@ function fake(body: string) {
   chmodSync(bin, 0o755);
   return new ClaudeCliProvider({}, bin);
 }
-const config = loadConfig("config.json");
-const roles = loadRoles(config);
+const config = DEFAULT_CONFIG;
+const roles = loadRoles();
 const request = (role: string, signal = new AbortController().signal): CompletionRequest => ({
   agent: config.pool[0]!, maxTokens: 1, system: roles.get(role)!.prompt, tools: buildTools(roles.get(role)!, roles, config),
   messages: [{ role: "user", content: "задание" }], signal,

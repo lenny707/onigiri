@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { loadConfig } from "../src/config.ts";
+import { DEFAULT_CONFIG } from "../src/config.ts";
 import { CodexCliProvider, codexEnv, strictSchema } from "../src/llm/codex-cli.ts";
 import { FatalError, type CompletionRequest } from "../src/llm/types.ts";
 import { loadRoles } from "../src/roles.ts";
@@ -26,8 +26,8 @@ ${body}`);
   return new CodexCliProvider({}, bin);
 }
 
-const config = loadConfig("config.json");
-const roles = loadRoles(config);
+const config = DEFAULT_CONFIG;
+const roles = loadRoles();
 const agent = config.pool.find((p) => p.provider === "codex-cli")!;
 const request = (role: string, signal = new AbortController().signal): CompletionRequest => ({
   agent, maxTokens: 1, system: roles.get(role)!.prompt, tools: buildTools(roles.get(role)!, roles, config),

@@ -105,6 +105,23 @@ dialog { width: min(860px, calc(100vw - 32px)); max-height: calc(100vh - 48px); 
 dialog::backdrop { background: rgb(0 0 0 / .45); }
 .task-body { display: grid; gap: 14px; }
 .task-body > div:not(.section-head), .turn { display: grid; gap: 6px; min-width: 0; }
+#settings { width: min(1180px, calc(100vw - 32px)); }
+.settings-form { max-width: none; }
+fieldset { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.settings-form input:not([type="checkbox"]), .settings-form select { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.pool-edit th, .pool-edit td { padding: 6px 8px; vertical-align: middle; }
+.pool-edit td { min-width: 110px; }
+.pool-edit td:nth-child(3), .pool-edit td:nth-child(6) { min-width: 180px; }
+.pool-edit td:nth-child(4), .pool-edit td:nth-child(7) { min-width: 76px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 16px; }
+.settings-form .field { display: grid; gap: 4px; font-weight: 400; }
+.field > span { font-size: .87rem; color: var(--muted); }
+.save-state { font-size: .87rem; color: var(--muted); white-space: pre-line; }
+.save-state.ok { color: var(--completed); } .save-state.bad { color: var(--failed); }
+.versions { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; }
+.version { display: grid; grid-template-columns: 110px 190px 1fr; gap: 2px 12px; text-align: left; background: none; border-color: transparent; font-size: .87rem; }
+.version[aria-current="true"] { background: var(--surface); border-color: var(--accent); }
+.version span { color: var(--muted); }
 .facts { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--muted); font-size: .87rem; }
 details > summary { cursor: pointer; font-weight: 600; }
 details > .turn { margin-top: 10px; }
@@ -117,5 +134,6 @@ details > .turn { margin-top: 10px; }
   .counts { margin-left: 0; }
   .log { grid-template-columns: 68px minmax(0, 1fr); margin-bottom: 6px; }
   .log .message { grid-column: 1 / -1; }
+  .version { grid-template-columns: 1fr 1fr; }
   .slot { width: 100%; min-height: 0; } .pool-group { flex: 1 1 240px; } .slots { flex-direction: column; }
 }

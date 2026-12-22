@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Config, PoolEntry } from "./config.ts";
+import type { PoolConfig, PoolEntry } from "./config.ts";
 import type { Task } from "./db/entities.ts";
 import type { ToolDef, ToolResult, ToolUse } from "./llm/types.ts";
 import type { NewSubTask } from "./queue.ts";
@@ -20,7 +20,7 @@ const SpawnInput = z.object({
 
 const subRoles = (roles: Roles) => [...roles.values()].filter((r) => !r.tools.includes("spawn_agents"));
 
-export function buildTools(role: Role, roles: Roles, config: Config): ToolDef[] {
+export function buildTools(role: Role, roles: Roles, config: PoolConfig): ToolDef[] {
   return role.tools.map((name): ToolDef => {
     if (name === "web_search") {
       return { type: "web_search_20260318", name: "web_search", max_uses: 8, allowed_callers: ["direct"] };
@@ -67,7 +67,7 @@ export function buildTools(role: Role, roles: Roles, config: Config): ToolDef[] 
 
 export function planSpawn(
   calls: ToolUse[],
-  opts: { roles: Roles; config: Config; role: Role; agent: PoolEntry; spawnRounds: number },
+  opts: { roles: Roles; config: PoolConfig; role: Role; agent: PoolEntry; spawnRounds: number },
 ): { children: NewSubTask[]; rejected: ToolResult[] } {
   const { roles, config, role, agent, spawnRounds } = opts;
   const { maxSubAgents, maxSpawnRounds } = config.orchestrator;
