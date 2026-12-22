@@ -12,10 +12,10 @@ const ABANDONED_AFTER_MS = 3_600_000;
 export async function openPostgres() {
   const urlOf = (database: string) => Object.assign(new URL(process.env.DATABASE_URL || DEFAULT_DATABASE_URL), { pathname: `/${database}` }).href;
   const { hostname } = new URL(urlOf("postgres"));
-  if (!["127.0.0.1", "localhost", "[::1]"].includes(hostname)) throw new Error(`Тесты создают базы только на локальном Postgres, а DATABASE_URL указывает на ${hostname}`);
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(hostname)) throw new Error(`Tests create databases only on a local Postgres, but DATABASE_URL points to ${hostname}`);
   const client = new pg.Client({ connectionString: urlOf("postgres") });
   await client.connect().catch((err: { code?: string }) => {
-    throw err.code === "ECONNREFUSED" ? new Error("Postgres недоступен. Запустите `npm run db` (Docker) или `npm run db:local`.") : err;
+    throw err.code === "ECONNREFUSED" ? new Error("Postgres is unavailable. Run `npm run db` (Docker) or `npm run db:local`.") : err;
   });
   const drop = (name: string) => client.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
   const existing = await client.query<{ datname: string }>("SELECT datname FROM pg_database");

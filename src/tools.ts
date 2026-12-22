@@ -30,9 +30,9 @@ export function buildTools(role: Role, roles: Roles, config: PoolConfig): ToolDe
     return {
       name: "spawn_agents",
       description: [
-        `Запускает суб-агентов параллельно, не больше ${max} за раз. Твоя сессия встаёт на паузу и продолжается, когда закончат все; ответ содержит результат каждого.`,
-        `Группу агентов можно запустить не больше ${config.orchestrator.maxSpawnRounds} раз за задание.`,
-        "Роли:",
+        `Starts sub-agents in parallel, at most ${max} at a time. Your session pauses and continues when all of them finish; the answer contains the result of each one.`,
+        `A group of agents can be started at most ${config.orchestrator.maxSpawnRounds} times per task.`,
+        "Roles:",
         ...available.map((r) => `- ${r.name}: ${r.description}`),
       ].join("\n"),
       eager_input_streaming: true,
@@ -47,12 +47,12 @@ export function buildTools(role: Role, roles: Roles, config: PoolConfig): ToolDe
               type: "object",
               properties: {
                 role: { type: "string", enum: available.map((r) => r.name) },
-                title: { type: "string", description: "Короткое название поручения, до 80 символов" },
-                task: { type: "string", description: "Полный самодостаточный текст поручения" },
+                title: { type: "string", description: "Short title of the assignment, up to 80 characters" },
+                task: { type: "string", description: "Full self-contained text of the assignment" },
                 model: {
                   type: "string",
                   enum: config.pool.map((p) => p.model),
-                  description: "Не указывай, если подходит модель по умолчанию для роли",
+                  description: "Omit if the default model for the role is suitable",
                 },
               },
               required: ["role", "title", "task"],
@@ -80,31 +80,31 @@ export function planSpawn(
       rejected.push({ type: "tool_result", tool_use_id: call.id, is_error: true, content });
 
     if (call.name !== "spawn_agents" || !role.tools.includes("spawn_agents")) {
-      reject(`Инструмента ${call.name} нет.`);
+      reject(`There is no tool ${call.name}.`);
       continue;
     }
     const input = SpawnInput.safeParse(call.input);
     if (!input.success) {
-      reject(`Неверные аргументы: ${z.prettifyError(input.error)}`);
+      reject(`Invalid arguments: ${z.prettifyError(input.error)}`);
       continue;
     }
     const { agents } = input.data;
     if (spawnRounds >= maxSpawnRounds) {
-      reject(`Лимит запусков (${maxSpawnRounds}) исчерпан. Заверши задание на основе имеющихся результатов.`);
+      reject(`Spawn limit (${maxSpawnRounds}) reached. Finish the task using the results you have.`);
       continue;
     }
     if (children.length + agents.length > maxSubAgents) {
-      reject(`За раз можно запустить не больше ${maxSubAgents} агентов, запрошено ${children.length + agents.length}. Никто из этого вызова не запущен.`);
+      reject(`At most ${maxSubAgents} agents can be started at a time, ${children.length + agents.length} requested. None from this call were started.`);
       continue;
     }
     const badRole = agents.find((a) => !allowed.has(a.role));
     if (badRole) {
-      reject(`Роли "${badRole.role}" нет. Доступны: ${[...allowed].join(", ")}.`);
+      reject(`There is no role "${badRole.role}". Available: ${[...allowed].join(", ")}.`);
       continue;
     }
     const badModel = agents.find((a) => a.model && !config.pool.some((p) => p.model === a.model));
     if (badModel) {
-      reject(`Модели "${badModel.model}" нет в пуле. Доступны: ${config.pool.map((p) => p.model).join(", ")}.`);
+      reject(`Model "${badModel.model}" is not in the pool. Available: ${config.pool.map((p) => p.model).join(", ")}.`);
       continue;
     }
     agents.forEach((a, position) =>

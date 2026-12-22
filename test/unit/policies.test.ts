@@ -16,93 +16,93 @@ const edit = (change: (config: PoolConfig) => void) => {
   return config;
 };
 
-test("противоречивый конфиг пула отклоняется с понятной причиной", () => {
+test("a contradictory pool config is rejected with a clear reason", () => {
   for (const [change, message] of [
-    [(c) => (c.pool[1]!.model = c.pool[0]!.model), /каждая модель должна встречаться один раз/],
-    [(c) => (c.pool[1]!.name = c.pool[0]!.name), /имена должны быть уникальны/],
-    [(c) => (c.orchestrator.model = "нет"), /orchestrator\.model/],
-    [(c) => (c.subAgents.defaultModel = "нет"), /subAgents\.defaultModel/],
-    [(c) => (c.pool[0]!.subAgentModel = "нет"), /subAgentModel/],
-    [(c) => (c.queue.staleAfterMs = c.queue.heartbeatMs), /втрое больше/],
+    [(c) => (c.pool[1]!.model = c.pool[0]!.model), /each model must appear only once/],
+    [(c) => (c.pool[1]!.name = c.pool[0]!.name), /names must be unique/],
+    [(c) => (c.orchestrator.model = "missing"), /orchestrator\.model/],
+    [(c) => (c.subAgents.defaultModel = "missing"), /subAgents\.defaultModel/],
+    [(c) => (c.pool[0]!.subAgentModel = "missing"), /subAgentModel/],
+    [(c) => (c.queue.staleAfterMs = c.queue.heartbeatMs), /three times/],
   ] satisfies [(config: PoolConfig) => unknown, RegExp][]) assert.throws(() => parsePoolConfig(edit(change)), message);
 });
 
-test("описание роли проверяется при загрузке", () => {
-  const role = (meta: string, prompt = "Промпт") => `---\n${meta}\n---\n${prompt}\n`;
-  assert.throws(() => parseRole("просто текст", "a.md"), /нет frontmatter/);
+test("a role description is validated on loading", () => {
+  const role = (meta: string, prompt = "Prompt") => `---\n${meta}\n---\n${prompt}\n`;
+  assert.throws(() => parseRole("just text", "a.md"), /no frontmatter/);
   assert.throws(() => parseRole(role("name: a"), "a.md"), /description/);
-  assert.throws(() => parseRole(role("name: a\ndescription: б", " "), "a.md"), /пустое описание/);
+  assert.throws(() => parseRole(role("name: a\ndescription: b", " "), "a.md"), /empty role description/);
 
   const dir = mkdtempSync(join(tmpdir(), "pipe-roles-"));
   try {
-    for (const file of ["a.md", "b.md"]) writeFileSync(join(dir, file), role("name: same\ndescription: б"));
-    assert.throws(() => loadRoles(dir), /уже описана/);
+    for (const file of ["a.md", "b.md"]) writeFileSync(join(dir, file), role("name: same\ndescription: b"));
+    assert.throws(() => loadRoles(dir), /already defined/);
   } finally {
     rmSync(dir, { recursive: true });
   }
 });
 
-test("роли сверяются с конфигом, модель роли вне пула не используется", () => {
+test("roles are checked against the config, a role model outside the pool is not used", () => {
   const roles = loadRoles();
   checkRoles(DEFAULT_CONFIG, roles);
-  assert.throws(() => checkRoles(edit((c) => (c.orchestrator.role = "нет")), roles), /Нет роли оркестратора/);
-  const analyst = { ...roles.get("analyst")!, model: "нет" };
-  assert.throws(() => checkRoles(DEFAULT_CONFIG, new Map([...roles, ["analyst", analyst]])), /нет в pool/);
+  assert.throws(() => checkRoles(edit((c) => (c.orchestrator.role = "missing")), roles), /There is no orchestrator role/);
+  const analyst = { ...roles.get("analyst")!, model: "missing" };
+  assert.throws(() => checkRoles(DEFAULT_CONFIG, new Map([...roles, ["analyst", analyst]])), /is not in pool/);
   const [parent] = DEFAULT_CONFIG.pool;
   assert.equal(subAgentModel(analyst, parent!, DEFAULT_CONFIG), DEFAULT_CONFIG.subAgents.defaultModel);
   assert.equal(subAgentModel({ ...analyst, model: "gpt-6.2-sol" }, parent!, DEFAULT_CONFIG), "gpt-6.2-sol");
 });
 
-test("неверный вызов инструмента отклоняется с объяснением и никого не запускает", () => {
+test("an invalid tool call is rejected with an explanation and starts nobody", () => {
   const roles = loadRoles();
   const plan = (input: unknown, patch: { name?: string; role?: string; spawnRounds?: number } = {}) =>
     planSpawn([{ type: "tool_use", id: "1", name: patch.name ?? "spawn_agents", input } as ToolUse], {
       roles, config: DEFAULT_CONFIG, role: roles.get(patch.role ?? "orchestrator")!, agent: DEFAULT_CONFIG.pool[0]!, spawnRounds: patch.spawnRounds ?? 0,
     });
-  const agent = { role: "analyst", title: "т", task: "з" };
+  const agent = { role: "analyst", title: "t", task: "w" };
   const rejection = (...args: Parameters<typeof plan>) => {
     const { children, rejected } = plan(...args);
     assert.equal(children.length, 0);
     return String(rejected[0]!.content);
   };
-  assert.match(rejection({}, { name: "rm" }), /Инструмента rm нет/);
-  assert.match(rejection({ agents: [agent] }, { role: "analyst" }), /Инструмента spawn_agents нет/);
-  assert.match(rejection({ agents: [] }), /Неверные аргументы/);
-  assert.match(rejection({ agents: [agent] }, { spawnRounds: 3 }), /Лимит запусков/);
-  assert.match(rejection({ agents: [{ ...agent, role: "orchestrator" }] }), /Роли "orchestrator" нет/);
-  assert.match(rejection({ agents: [{ ...agent, model: "нет" }] }), /Модели "нет" нет в пуле/);
+  assert.match(rejection({}, { name: "rm" }), /There is no tool rm/);
+  assert.match(rejection({ agents: [agent] }, { role: "analyst" }), /There is no tool spawn_agents/);
+  assert.match(rejection({ agents: [] }), /Invalid arguments/);
+  assert.match(rejection({ agents: [agent] }, { spawnRounds: 3 }), /Spawn limit/);
+  assert.match(rejection({ agents: [{ ...agent, role: "orchestrator" }] }), /There is no role "orchestrator"/);
+  assert.match(rejection({ agents: [{ ...agent, model: "missing" }] }), /Model "missing" is not in the pool/);
   assert.equal(plan({ agents: [{ ...agent, model: "gpt-6.2-sol" }] }).children[0]!.model, "gpt-6.2-sol");
 });
 
-test("ответ инструмента помечен ошибкой, только если не справился ни один агент", () => {
+test("a tool answer is marked as an error only if no agent succeeded", () => {
   const call = { type: "tool_use", id: "1", name: "spawn_agents", input: {} } as ToolUse;
-  const child = (status: string) => ({ toolUseId: "1", role: "analyst", title: "т", status, result: "да", error: "нет" }) as never;
+  const child = (status: string) => ({ toolUseId: "1", role: "analyst", title: "t", status, result: "yes", error: "missing" }) as never;
   const [mixed] = collectResults([call], [child("completed"), child("failed")], []);
   assert.equal(mixed!.is_error, false);
-  assert.deepEqual(JSON.parse(mixed!.content as string).map((r: any) => r.result ?? r.error), ["да", "нет"]);
+  assert.deepEqual(JSON.parse(mixed!.content as string).map((r: any) => r.result ?? r.error), ["yes", "missing"]);
   assert.equal(collectResults([call], [child("failed")], [])[0]!.is_error, true);
 });
 
-test("сбой записи лога не останавливает работу", async () => {
+test("a log write failure does not stop the work", async () => {
   const output = mock.method(console, "error", () => {});
   try {
-    const db = { getRepository: () => ({ insert: () => Promise.reject(new Error("база недоступна")) }) };
-    await new Logger(db as never, true).info("event", "сообщение");
-    assert.deepEqual(output.mock.calls[0]!.arguments, ["Не удалось записать лог:", "база недоступна"]);
+    const db = { getRepository: () => ({ insert: () => Promise.reject(new Error("database unavailable")) }) };
+    await new Logger(db as never, true).info("event", "message");
+    assert.deepEqual(output.mock.calls[0]!.arguments, ["Could not write the log:", "database unavailable"]);
   } finally {
     output.mock.restore();
   }
   assert.equal(errorText(new TypeError()), "TypeError");
-  assert.equal(errorText("строка"), "строка");
+  assert.equal(errorText("string"), "string");
 });
 
-test("история для CLI переносит текст, ошибки и ответы не в JSON", () => {
+test("the CLI history carries over text, errors and non-JSON answers", () => {
   const text = renderHistory([
-    { role: "user", content: [{ type: "text", text: "задание блоком" }] },
-    { role: "assistant", content: "ответ строкой" },
-    { role: "assistant", content: [{ type: "text", text: "ответ блоком" }] },
-    { role: "user", content: [{ type: "tool_result", tool_use_id: "1", is_error: true, content: "не JSON" }] },
+    { role: "user", content: [{ type: "text", text: "task as a block" }] },
+    { role: "assistant", content: "answer as a string" },
+    { role: "assistant", content: [{ type: "text", text: "answer as a block" }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "1", is_error: true, content: "not JSON" }] },
   ]);
-  for (const part of ["задание блоком", "ответ строкой", "ответ блоком", '"ошибка": true', "не JSON"]) assert.ok(text.includes(part), part);
+  for (const part of ["task as a block", "answer as a string", "answer as a block", '"error": true', "not JSON"]) assert.ok(text.includes(part), part);
   assert.deepEqual(decisionReply({ action: "answer", answer: null }).content, [{ type: "text", text: "", citations: null }]);
 });

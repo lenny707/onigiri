@@ -17,7 +17,7 @@ export interface Usage {
 
 export class LeaseLostError extends Error {
   constructor() {
-    super("задача больше не закреплена за этим агентом");
+    super("the task is no longer assigned to this agent");
   }
 }
 
@@ -33,7 +33,7 @@ export class TaskQueue {
       await notify(tx);
       return { runId: run.id, taskId: task.id };
     });
-    await this.log.info("run.created", `Запуск создан, задача «${role}» (${model}) в очереди, версия конфига ${configVersion}`, ids);
+    await this.log.info("run.created", `Run created, task "${role}" (${model}) queued, config version ${configVersion}`, ids);
     return ids;
   }
 
@@ -148,9 +148,9 @@ export class TaskQueue {
       .andWhere("t.heartbeatAt < now() - (c.config->'queue'->>'staleAfterMs')::integer * interval '1 millisecond'")
       .getMany()) as ClaimedTask[];
     for (const task of stale) {
-      const outcome = await this.fail(task, `Агент ${task.agentId} перестал отвечать`, true);
+      const outcome = await this.fail(task, `Agent ${task.agentId} stopped responding`, true);
       if (outcome !== "lost") {
-        await this.log.warn("task.stale", `Агент перестал отвечать, ${outcome === "retry" ? "задача снова в очереди" : "попытки исчерпаны"}`, ctx(task));
+        await this.log.warn("task.stale", `The agent stopped responding, ${outcome === "retry" ? "the task is queued again" : "no attempts left"}`, ctx(task));
       }
     }
   }
@@ -163,7 +163,7 @@ export class TaskQueue {
       await tx.update(Run, runId, { status: "cancelled", finishedAt: () => "now()" });
       return true;
     });
-    if (cancelled) await this.log.warn("run.cancelled", "Запуск отменён", { runId });
+    if (cancelled) await this.log.warn("run.cancelled", "Run cancelled", { runId });
     return cancelled;
   }
 

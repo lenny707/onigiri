@@ -1,6 +1,6 @@
 export const $ = (id) => document.getElementById(id);
 
-export const PROVIDERS = { "claude-cli": "Claude", anthropic: "Claude API", "codex-cli": "ChatGPT", mock: "Заглушка" };
+export const PROVIDERS = { "claude-cli": "Claude", anthropic: "Claude API", "codex-cli": "ChatGPT", mock: "Mock" };
 
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
@@ -16,13 +16,13 @@ export function h(tag, props = {}, ...children) {
 export async function api(path, options) {
   const res = await fetch(path, options);
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(body.error ?? `Ошибка ${res.status}`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(body.error ?? `Error ${res.status}`), { status: res.status });
   return body;
 }
 
-export const time = (value) => new Date(value).toLocaleTimeString("ru");
+export const time = (value) => new Date(value).toLocaleTimeString("en");
 export function dateTime(value) {
   const date = new Date(value);
   if (date.toDateString() === new Date().toDateString()) return time(value);
-  return date.toLocaleString("ru", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return date.toLocaleString("en", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }

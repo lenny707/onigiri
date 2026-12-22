@@ -7,11 +7,11 @@ const MIN_TAGS = 8;
 const MAX_TAGS = 12;
 const MAX_TOPIC_LENGTH = 60;
 const TYPES = ["feature", "fix", "refactor", "test", "docs", "tooling", "research"];
-const SECTIONS = ["Задача", "Решение", "Проблемы", "Что улучшить"];
+const SECTIONS = ["Task", "Solution", "Problems", "What to improve"];
 const TOPIC = /^[a-z\d]+(-[a-z\d]+)*$/;
 const CHAIN =
-  "Ты один из череды агентов, которые развивают этот проект: до тебя были другие, после тебя придут следующие. " +
-  "Если пришлось разбираться в базовой вещи (архитектура, запуск, тесты), запиши в «Что улучшить», чего не хватило, чтобы следующий агент не тратил на это время и токены.";
+  "You are one in a line of agents developing this project: others came before you, and others will come after you. " +
+  "If you had to figure out something basic (architecture, startup, tests), write down in 'What to improve' what was missing, so that the next agent does not spend time and tokens on it.";
 
 const input = JSON.parse(readFileSync(0, "utf8"));
 const sessionId = String(input.session_id ?? "").replaceAll(/[^\w-]/g, "");
@@ -67,12 +67,12 @@ function problemsOf(text) {
   const words = text.split(/\s+/).filter(Boolean).length;
   const empty = SECTIONS.filter((title) => !sections.get(title));
   return [
-    words > MAX_WORDS && `слов ${words}, а можно не больше ${MAX_WORDS}: сократите`,
-    !/^\d{4}-\d{2}-\d{2}$/.test(date) && "date: нужна дата ГГГГ-ММ-ДД",
-    (!TOPIC.test(topic) || topic.length > MAX_TOPIC_LENGTH) && "topic: нужна тема английскими словами через дефис",
-    (types.length === 0 || types.some((type) => !TYPES.includes(type))) && `type: выберите из ${TYPES.join(", ")}`,
-    (tags.size < MIN_TAGS || tags.size > MAX_TAGS) && `tags: нужно около десяти, сейчас ${tags.size}`,
-    empty.length > 0 && `пустые разделы: ${empty.join(", ")}`,
+    words > MAX_WORDS && `${words} words, but at most ${MAX_WORDS} are allowed: shorten it`,
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) && "date: a YYYY-MM-DD date is required",
+    (!TOPIC.test(topic) || topic.length > MAX_TOPIC_LENGTH) && "topic: English words joined by hyphens are required",
+    (types.length === 0 || types.some((type) => !TYPES.includes(type))) && `type: choose from ${TYPES.join(", ")}`,
+    (tags.size < MIN_TAGS || tags.size > MAX_TAGS) && `tags: about ten are needed, now ${tags.size}`,
+    empty.length > 0 && `empty sections: ${empty.join(", ")}`,
   ].filter(Boolean);
 }
 
@@ -97,10 +97,10 @@ function start() {
   console.log(
     [
       CHAIN,
-      `Журнал этой сессии: ${path}. Перед последним сообщением каждого хода, в котором была работа, обнови его целиком:`,
-      `topic (английские слова через дефис, попадёт в имя файла), type (${TYPES.join(", ")}), около десяти tags, разделы ${SECTIONS.join(", ")}.`,
-      "«Что улучшить» — о коде и о работе самого агента: скрипты, тесты, автоматизация, инструменты, расход токенов.",
-      `До ${MAX_WORDS} слов, без секретов и личных данных. Опыт прошлых сессий ищи по тегам: grep -il "<тег>" "${directory}"/*.md`,
+      `Journal of this session: ${path}. Before the last message of every turn that involved work, update all of it, in English:`,
+      `topic (English words joined by hyphens, becomes part of the file name), type (${TYPES.join(", ")}), about ten tags, sections ${SECTIONS.join(", ")}.`,
+      "'What to improve' covers both the code and the work of the agent itself: scripts, tests, automation, tools, token usage.",
+      `Up to ${MAX_WORDS} words, no secrets or personal data. Look for experience of past sessions by tags: grep -il "<tag>" "${directory}"/*.md`,
     ].join("\n"),
   );
 }
@@ -112,12 +112,12 @@ function stop() {
   const untouched = !parse(text).topic;
   if (untouched && !worked && !workSince(0)) return;
   const problems = problemsOf(text);
-  if (worked) problems.unshift("после последнего обновления была работа, которой в журнале нет");
+  if (worked) problems.unshift("work was done after the last update that the journal does not cover");
   if (problems.length > 0) {
-    const message = `Обновите журнал сессии ${path}:\n- ${problems.join("\n- ")}`;
+    const message = `Update the session journal ${path}:\n- ${problems.join("\n- ")}`;
     if (input.stop_hook_active) console.log(JSON.stringify({ systemMessage: message }));
     else {
-      console.error(`${message}\nПосле этого не повторяйте итоговое сообщение, хватит одной строки.`);
+      console.error(`${message}\nAfter that, do not repeat the final message, one line is enough.`);
       process.exitCode = 2;
     }
     return;

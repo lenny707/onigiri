@@ -40,7 +40,7 @@ const say = (text: string) => reply("end_turn", [{ type: "text", text, citations
 const spawn = (n: number, id: string = randomUUID()) =>
   reply("tool_use", [
     { type: "thinking", thinking: "", signature: "sig" },
-    { type: "tool_use", id, name: "spawn_agents", input: { agents: Array.from({ length: n }, (_, i) => ({ title: `часть ${i}`, role: "analyst", task: `задача ${i}` })) } },
+    { type: "tool_use", id, name: "spawn_agents", input: { agents: Array.from({ length: n }, (_, i) => ({ title: `part ${i}`, role: "analyst", task: `task ${i}` })) } },
   ]);
 const isOrchestrator = (req: CompletionRequest) => req.tools.length > 0;
 const results = (req: CompletionRequest) => {
@@ -53,20 +53,20 @@ async function until<T>(check: () => Promise<T | null | undefined | false>, what
     const value = await check();
     if (value) return value;
   }
-  assert.fail(`Не дождались: ${what}`);
+  assert.fail(`Timed out waiting for: ${what}`);
 }
 const finished = (app: App, id: string) =>
   until(async () => {
     const run = await app.db.getRepository(Run).findOneByOrFail({ id });
     return run.status !== "running" && run;
-  }, "завершение запуска");
-const createRun = (app: App) => app.queue.createRun("задание", "orchestrator", "big");
+  }, "run completion");
+const createRun = (app: App) => app.queue.createRun("task", "orchestrator", "big");
 
 const edit = async (app: App, patch: object, baseVersion = app.configs.current.version) =>
   app.api.inject({ method: "PUT", url: "/api/config", payload: { baseVersion, config: { ...app.configs.current.config, ...patch } } });
 const agentIds = async (app: App) => (await app.db.getRepository(Agent).find({ order: { id: "ASC" } })).map((a) => a.id);
 
-test("оркестратор встаёт на паузу, освобождает агента и продолжает с результатами", async () => {
+test("the orchestrator pauses, frees its agent and continues with the results", async () => {
   await newDatabase();
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
@@ -74,42 +74,42 @@ test("оркестратор встаёт на паузу, освобождае�
   const app = await start(async (req) => {
     if (!isOrchestrator(req)) {
       await gate;
-      return say(`ответ на ${req.messages[0]!.content}`);
+      return say(`answer to ${req.messages[0]!.content}`);
     }
     seen.push(req);
-    return seen.length === 1 ? spawn(3, "call_1") : say("вывод");
+    return seen.length === 1 ? spawn(3, "call_1") : say("conclusion");
   });
   const { runId, taskId } = await createRun(app);
 
-  await until(async () => (await app.db.getRepository(Task).findOneByOrFail({ id: taskId })).status === "waiting", "пауза");
-  await until(async () => (await app.db.getRepository(Task).countBy({ parentId: taskId, status: "running" })) === 3, "три суб-агента в работе");
-  await until(async () => (await app.db.getRepository(Agent).findOneByOrFail({ id: "big@v1-1" })).taskId === null, "агент оркестратора свободен");
+  await until(async () => (await app.db.getRepository(Task).findOneByOrFail({ id: taskId })).status === "waiting", "pause");
+  await until(async () => (await app.db.getRepository(Task).countBy({ parentId: taskId, status: "running" })) === 3, "three sub-agents running");
+  await until(async () => (await app.db.getRepository(Agent).findOneByOrFail({ id: "big@v1-1" })).taskId === null, "the orchestrator agent is idle");
   assert.equal((await app.db.getRepository(Session).findOneByOrFail({ taskId })).messages.length, 2);
 
   release();
   const run = await finished(app, runId);
   assert.equal(run.status, "completed");
-  assert.equal(run.output, "вывод");
+  assert.equal(run.output, "conclusion");
 
   const [answer] = results(seen[1]!);
   assert.equal(answer!.tool_use_id, "call_1");
   assert.equal(answer!.is_error, false);
-  assert.deepEqual(JSON.parse(answer!.content as string).map((r: any) => r.result), ["ответ на задача 0", "ответ на задача 1", "ответ на задача 2"]);
-  assert.equal(JSON.stringify(seen[1]!.messages[1]!.content), JSON.stringify(spawn(3, "call_1").content), "история не изменилась ни на байт");
+  assert.deepEqual(JSON.parse(answer!.content as string).map((r: any) => r.result), ["answer to task 0", "answer to task 1", "answer to task 2"]);
+  assert.equal(JSON.stringify(seen[1]!.messages[1]!.content), JSON.stringify(spawn(3, "call_1").content), "the history has not changed by a single byte");
   assert.equal((await app.db.getRepository(Task).findOneByOrFail({ id: taskId })).inputTokens, 20);
 });
 
-test("один агент на всё: пауза не даёт взаимной блокировки", async () => {
+test("one agent for everything: the pause prevents a deadlock", async () => {
   await newDatabase();
   const config = makeConfig({
     subAgents: { defaultModel: "big" },
     pool: [{ name: "solo", provider: "mock", model: "big", count: 1 }],
   });
-  const app = await start((req) => (!isOrchestrator(req) ? say("часть") : results(req).length ? say("вывод") : spawn(3)), config);
+  const app = await start((req) => (!isOrchestrator(req) ? say("part") : results(req).length ? say("conclusion") : spawn(3)), config);
   assert.equal((await finished(app, (await createRun(app)).runId)).status, "completed");
 });
 
-test("суб-агенты получают модель, заданную для выбранной модели оркестратора", async () => {
+test("sub-agents get the model set for the chosen orchestrator model", async () => {
   await newDatabase();
   const config = makeConfig({
     pool: [
@@ -119,50 +119,50 @@ test("суб-агенты получают модель, заданную для
       { name: "other-small", provider: "mock", model: "other-small", count: 1 },
     ],
   });
-  const app = await start((req) => (!isOrchestrator(req) ? say("часть") : results(req).length ? say("вывод") : spawn(1)), config);
+  const app = await start((req) => (!isOrchestrator(req) ? say("part") : results(req).length ? say("conclusion") : spawn(1)), config);
   for (const [model, expected] of [["big", "small"], ["other-big", "other-small"]] as const) {
-    const { runId } = await app.queue.createRun("задание", "orchestrator", model);
+    const { runId } = await app.queue.createRun("task", "orchestrator", model);
     assert.equal((await finished(app, runId)).status, "completed");
     const tasks = await app.db.getRepository(Task).findBy({ runId });
     assert.deepEqual(tasks.map((t) => t.model).sort(), [model, expected].sort());
   }
 });
 
-test("subAgentModel вне пула отклоняется при старте", () => {
+test("a subAgentModel outside the pool is rejected at startup", () => {
   const pool = [
-    { name: "big", provider: "mock", model: "big", count: 1, subAgentModel: "нет-такой" },
+    { name: "big", provider: "mock", model: "big", count: 1, subAgentModel: "missing" },
     { name: "small", provider: "mock", model: "small", count: 1 },
   ];
-  assert.throws(() => makeConfig({ pool }), (err: z.ZodError) => /subAgentModel "нет-такой" нет в pool/.test(z.prettifyError(err)));
+  assert.throws(() => makeConfig({ pool }), (err: z.ZodError) => /subAgentModel "missing" is not in pool/.test(z.prettifyError(err)));
 });
 
-test("запрос сверх лимита отклоняется, модель получает объяснение и продолжает", async () => {
+test("a request over the limit is rejected, the model gets an explanation and continues", async () => {
   await newDatabase();
   const answers: ToolResult[] = [];
   const app = await start((req) => {
-    if (!isOrchestrator(req)) return say("часть");
+    if (!isOrchestrator(req)) return say("part");
     answers.push(...results(req));
-    return req.messages.length === 1 ? spawn(4) : req.messages.length === 3 ? spawn(2) : say("вывод");
+    return req.messages.length === 1 ? spawn(4) : req.messages.length === 3 ? spawn(2) : say("conclusion");
   });
   const { runId } = await createRun(app);
   assert.equal((await finished(app, runId)).status, "completed");
   assert.equal(answers[0]!.is_error, true);
-  assert.match(answers[0]!.content as string, /не больше 3/);
+  assert.match(answers[0]!.content as string, /At most 3/);
   assert.equal(await app.db.getRepository(Task).countBy({ runId }), 3);
 });
 
-test("число групп агентов ограничено maxSpawnRounds", async () => {
+test("the number of agent groups is limited by maxSpawnRounds", async () => {
   await newDatabase();
   const app = await start((req) => {
-    if (!isOrchestrator(req)) return say("часть");
-    return results(req)[0]?.is_error ? say("вывод") : spawn(1);
+    if (!isOrchestrator(req)) return say("part");
+    return results(req)[0]?.is_error ? say("conclusion") : spawn(1);
   });
   const { runId } = await createRun(app);
   assert.equal((await finished(app, runId)).status, "completed");
   assert.equal(await app.db.getRepository(Task).countBy({ runId }), 3);
 });
 
-test("упавший суб-агент не роняет запуск, оркестратор видит ошибку", async () => {
+test("a failed sub-agent does not fail the run, the orchestrator sees the error", async () => {
   await newDatabase();
   let seen: any[] = [];
   const app = await start((req) => {
@@ -170,28 +170,28 @@ test("упавший суб-агент не роняет запуск, орке�
       const [answer] = results(req);
       if (!answer) return spawn(2);
       seen = JSON.parse(answer.content as string);
-      return say("вывод");
+      return say("conclusion");
     }
-    if (req.messages[0]!.content === "задача 0") throw new FatalError("сломался");
-    return say("часть");
+    if (req.messages[0]!.content === "task 0") throw new FatalError("broken");
+    return say("part");
   });
   assert.equal((await finished(app, (await createRun(app)).runId)).status, "completed");
-  assert.deepEqual(seen.map((r) => [r.status, r.error ?? r.result]), [["failed", "сломался"], ["completed", "часть"]]);
+  assert.deepEqual(seen.map((r) => [r.status, r.error ?? r.result]), [["failed", "broken"], ["completed", "part"]]);
 });
 
-test("временная ошибка повторяется, исчерпанные попытки завершают запуск ошибкой", async () => {
+test("a temporary error is retried, running out of attempts fails the run", async () => {
   await newDatabase();
   let calls = 0;
   const app = await start(() => {
-    if (++calls <= 2 || calls > 3) throw new Error("сеть");
-    return say("вывод");
+    if (++calls <= 2 || calls > 3) throw new Error("network");
+    return say("conclusion");
   });
-  assert.equal((await finished(app, (await createRun(app)).runId)).output, "вывод");
+  assert.equal((await finished(app, (await createRun(app)).runId)).output, "conclusion");
   const failed = await finished(app, (await createRun(app)).runId);
-  assert.deepEqual([failed.status, failed.error, calls], ["failed", "сеть", 6]);
+  assert.deepEqual([failed.status, failed.error, calls], ["failed", "network", 6]);
 });
 
-test("ответ, обрезанный по max_tokens, не выполняется", async () => {
+test("an answer cut off by max_tokens is not executed", async () => {
   await newDatabase();
   const app = await start(() => ({ ...spawn(1), stopReason: "max_tokens" }));
   const { runId } = await createRun(app);
@@ -199,15 +199,15 @@ test("ответ, обрезанный по max_tokens, не выполняет�
   assert.equal(await app.db.getRepository(Task).countBy({ runId }), 1);
 });
 
-test("отмена останавливает и очередь, и работающих агентов", async () => {
+test("cancellation stops both the queue and running agents", async () => {
   await newDatabase();
   const app = await start(async (req) => {
     if (isOrchestrator(req)) return spawn(3);
     await sleep(300);
-    return say("поздно");
+    return say("late");
   });
   const { runId, taskId } = await createRun(app);
-  await until(async () => (await app.db.getRepository(Task).countBy({ parentId: taskId, status: "running" })) > 0, "суб-агенты в работе");
+  await until(async () => (await app.db.getRepository(Task).countBy({ parentId: taskId, status: "running" })) > 0, "sub-agents running");
   assert.equal(await app.queue.cancelRun(runId), true);
   assert.equal(await app.queue.cancelRun(runId), false);
   await sleep(500);
@@ -215,42 +215,42 @@ test("отмена останавливает и очередь, и работа
   assert.equal((await app.db.getRepository(Run).findOneByOrFail({ id: runId })).status, "cancelled");
 });
 
-test("задача погибшего агента возвращается в очередь, а его запоздалая запись отвергается", async () => {
+test("the task of a dead agent returns to the queue, and its late write is rejected", async () => {
   await newDatabase();
-  const app = await start(() => say("вывод"), makeConfig(), { pool: false });
+  const app = await start(() => say("conclusion"), makeConfig(), { pool: false });
   const { runId } = await createRun(app);
   const dead = (await app.queue.claim("dead", "big"))!;
   await sleep(450);
   await app.pool.start();
-  assert.equal((await finished(app, runId)).output, "вывод");
+  assert.equal((await finished(app, runId)).output, "conclusion");
   assert.equal(await app.queue.heartbeat(dead), false);
-  assert.equal(await app.queue.fail(dead, "поздно", false), "lost");
+  assert.equal(await app.queue.fail(dead, "late", false), "lost");
 });
 
-test("сессия на паузе переживает перезапуск сервера и правку конфига", async () => {
+test("a paused session survives a server restart and a config edit", async () => {
   await newDatabase();
   const toolsSeen: string[] = [];
   const script: Script = async (req) => {
     if (!isOrchestrator(req)) {
       await sleep(100);
-      return say("часть");
+      return say("part");
     }
     toolsSeen.push(JSON.stringify(req.tools));
-    return results(req).length ? say("вывод") : spawn(3);
+    return results(req).length ? say("conclusion") : spawn(3);
   };
   const first = await start(script);
   const { runId, taskId } = await createRun(first);
-  await until(async () => (await first.db.getRepository(Task).findOneByOrFail({ id: taskId })).status === "waiting", "пауза");
+  await until(async () => (await first.db.getRepository(Task).findOneByOrFail({ id: taskId })).status === "waiting", "pause");
   await edit(first, { orchestrator: { role: "orchestrator", model: "big", maxSubAgents: 1, maxSpawnRounds: 1 } });
   await apps.splice(apps.indexOf(first), 1)[0]!.stop();
 
   const second = await start(script);
   assert.equal(second.configs.current.version, 2);
-  assert.equal((await finished(second, runId)).output, "вывод");
+  assert.equal((await finished(second, runId)).output, "conclusion");
   assert.equal(toolsSeen[0], toolsSeen[1]);
 });
 
-test("сессия работает по закреплённой версии конфига, новая — по изменённой", async () => {
+test("a session runs on its pinned config version, a new one on the changed version", async () => {
   await newDatabase();
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
@@ -259,12 +259,12 @@ test("сессия работает по закреплённой версии �
     seen.push([req.agent.model, req.agent.effort, req.maxTokens]);
     if (!isOrchestrator(req)) {
       await gate;
-      return say("часть");
+      return say("part");
     }
-    return results(req).length ? say("вывод") : spawn(1);
+    return results(req).length ? say("conclusion") : spawn(1);
   });
   const old = await createRun(app);
-  await until(async () => (await app.db.getRepository(Task).findOneByOrFail({ id: old.taskId })).status === "waiting", "пауза");
+  await until(async () => (await app.db.getRepository(Task).findOneByOrFail({ id: old.taskId })).status === "waiting", "pause");
 
   const saved = await edit(app, {
     limits: { maxTurns: 1, maxTokens: 777 },
@@ -278,51 +278,51 @@ test("сессия работает по закреплённой версии �
 
   const next = await finished(app, (await createRun(app)).runId);
   assert.equal(next.configVersion, 2);
-  assert.match(next.error!, /лимит ходов: 1/);
+  assert.match(next.error!, /Turn limit exceeded: 1/);
   assert.deepEqual(seen[3], ["big", "high", 777]);
 });
 
-test("число повторов берётся из закреплённой версии", async () => {
+test("the number of retries comes from the pinned version", async () => {
   await newDatabase();
-  const app = await start(() => say("вывод"), makeConfig(), { pool: false });
+  const app = await start(() => say("conclusion"), makeConfig(), { pool: false });
   await createRun(app);
   await edit(app, { queue: { ...app.configs.current.config.queue, maxAttempts: 1 } });
   await createRun(app);
   const outcomes = [];
-  for (const version of [1, 2]) outcomes.push(await app.queue.fail((await app.queue.claim("agent", "big", version))!, "сбой", true));
+  for (const version of [1, 2]) outcomes.push(await app.queue.fail((await app.queue.claim("agent", "big", version))!, "failure", true));
   assert.deepEqual(outcomes, ["retry", "failed"]);
 });
 
-test("правка пула не меняет число, модели и провайдеров агентов идущей сессии", async () => {
+test("editing the pool does not change the number, models or providers of agents of a running session", async () => {
   await newDatabase();
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
   const app = await start(async (req) => {
     if (!isOrchestrator(req)) {
       await sleep(300);
-      return say("часть");
+      return say("part");
     }
-    if (results(req).length) return say("вывод");
+    if (results(req).length) return say("conclusion");
     await gate;
     return spawn(3);
   });
   const { runId, taskId } = await createRun(app);
-  await until(async () => (await app.db.getRepository(Task).findOneByOrFail({ id: taskId })).status === "running", "оркестратор в работе");
+  await until(async () => (await app.db.getRepository(Task).findOneByOrFail({ id: taskId })).status === "running", "the orchestrator is running");
   const pool = [{ name: "big", provider: "anthropic", model: "big", count: 1 }];
   assert.equal((await edit(app, { pool, subAgents: { defaultModel: "big" } })).statusCode, 200);
   const both = ["big@v1-1", "big@v2-1", "small@v1-1", "small@v1-2", "small@v1-3"];
-  await until(async () => (await agentIds(app)).join() === both.join(), "у каждой версии свои агенты");
+  await until(async () => (await agentIds(app)).join() === both.join(), "each version has its own agents");
   release();
-  await until(async () => (await app.db.getRepository(Task).countBy({ parentId: taskId, status: "running" })) === 3, "три суб-агента одновременно");
+  await until(async () => (await app.db.getRepository(Task).countBy({ parentId: taskId, status: "running" })) === 3, "three sub-agents at once");
   const tasks = await app.db.getRepository(Task).findBy({ runId });
-  assert.ok(tasks.every((t) => t.agentId === null || t.agentId.includes("@v1-")), "работают только агенты закреплённой версии");
+  assert.ok(tasks.every((t) => t.agentId === null || t.agentId.includes("@v1-")), "only agents of the pinned version work");
   assert.equal((await finished(app, runId)).status, "completed");
-  await until(async () => (await agentIds(app)).join() === "big@v2-1", "агенты старой версии остановлены");
+  await until(async () => (await agentIds(app)).join() === "big@v2-1", "agents of the old version are stopped");
 });
 
-test("тайминги аренды берутся из закреплённой версии", async () => {
+test("lease timings come from the pinned version", async () => {
   await newDatabase();
-  const app = await start(() => say("вывод"), makeConfig(), { pool: false });
+  const app = await start(() => say("conclusion"), makeConfig(), { pool: false });
   const slow = await createRun(app);
   await edit(app, { queue: { ...app.configs.current.config.queue, heartbeatMs: 10, staleAfterMs: 30 } });
   const fast = await createRun(app);
@@ -333,15 +333,15 @@ test("тайминги аренды берутся из закреплённой
   assert.deepEqual([await statusOf(slow.taskId), await statusOf(fast.taskId)], ["running", "queued"]);
 });
 
-test("API: сохранение конфига проверяет данные и не затирает чужую правку", async () => {
+test("API: saving the config validates the data and does not overwrite another edit", async () => {
   await newDatabase();
-  const app = await start(() => say("вывод"), makeConfig(), { pool: false });
+  const app = await start(() => say("conclusion"), makeConfig(), { pool: false });
   const limits = (maxTurns: number) => ({ limits: { maxTurns, maxTokens: 1000 } });
   assert.equal((await edit(app, limits(0))).statusCode, 400);
-  assert.equal((await edit(app, { subAgents: { defaultModel: "нет" } })).statusCode, 400);
+  assert.equal((await edit(app, { subAgents: { defaultModel: "missing" } })).statusCode, 400);
   assert.equal((await edit(app, { server: { host: "0.0.0.0", port: 1 } })).statusCode, 400);
-  assert.match((await edit(app, { orchestrator: { ...app.configs.current.config.orchestrator, role: "нет" } })).json().error, /Нет роли/);
-  assert.deepEqual((await edit(app, {})).json(), { version: 1 }, "без изменений новой версии нет");
+  assert.match((await edit(app, { orchestrator: { ...app.configs.current.config.orchestrator, role: "missing" } })).json().error, /There is no orchestrator role/);
+  assert.deepEqual((await edit(app, {})).json(), { version: 1 }, "no new version without changes");
 
   const answers = await Promise.all([5, 6, 7].map((n) => edit(app, limits(n), 1)));
   assert.deepEqual(answers.map((r) => r.statusCode).sort((a, b) => a - b), [200, 409, 409]);
@@ -352,33 +352,33 @@ test("API: сохранение конфига проверяет данные �
   assert.equal((await app.api.inject("/api/config")).json().version, 2);
 });
 
-test("версии хранятся в базе и переживают перезапуск, начальный конфиг нужен только пустой базе", async () => {
+test("versions are stored in the database and survive a restart, the initial config is only for an empty database", async () => {
   await newDatabase();
-  const first = await start(() => say("вывод"), makeConfig(), { pool: false });
+  const first = await start(() => say("conclusion"), makeConfig(), { pool: false });
   await edit(first, { limits: { maxTurns: 5, maxTokens: 1000 } });
-  await first.db.query("INSERT INTO runs (prompt) VALUES ('до обновления')");
+  await first.db.query("INSERT INTO runs (prompt) VALUES ('before the update')");
   await apps.splice(0)[0]!.stop();
-  const second = await start(() => say("вывод"), makeConfig({ limits: { maxTurns: 7, maxTokens: 1000 } }), { pool: false });
+  const second = await start(() => say("conclusion"), makeConfig({ limits: { maxTurns: 7, maxTokens: 1000 } }), { pool: false });
   assert.deepEqual([second.configs.current.version, second.configs.current.config.limits.maxTurns], [2, 5]);
-  assert.equal((await second.db.getRepository(Run).findOneByOrFail({ prompt: "до обновления" })).configVersion, 2);
+  assert.equal((await second.db.getRepository(Run).findOneByOrFail({ prompt: "before the update" })).configVersion, 2);
 });
 
-test("правка на одном сервере доходит до другого", async () => {
+test("an edit on one server reaches the other", async () => {
   await newDatabase();
-  const a = await start(() => say("вывод"));
+  const a = await start(() => say("conclusion"));
   process.env.INSTANCE_ID = "second";
-  const b = await start(() => say("вывод")).finally(() => delete process.env.INSTANCE_ID);
+  const b = await start(() => say("conclusion")).finally(() => delete process.env.INSTANCE_ID);
   await edit(a, { limits: { maxTurns: 5, maxTokens: 1000 } });
-  await until(async () => b.configs.current.version === 2, "версия на втором сервере");
+  await until(async () => b.configs.current.version === 2, "the version on the second server");
 });
 
-test("два сервера на одной базе выполняют каждую задачу ровно один раз", async () => {
+test("two servers on one database execute each task exactly once", async () => {
   await newDatabase();
   const done = new Map<string, number>();
   const script: Script = async (req) => {
-    if (isOrchestrator(req)) return results(req).length ? say("вывод") : spawn(3);
+    if (isOrchestrator(req)) return results(req).length ? say("conclusion") : spawn(3);
     await sleep(5);
-    return say("часть");
+    return say("part");
   };
   const a = await start(script);
   process.env.INSTANCE_ID = "second";
@@ -392,17 +392,17 @@ test("два сервера на одной базе выполняют кажд
   assert.equal(tasks.reduce((sum, t) => sum + t.outputTokens, 0), 12 * (2 + 3) * 5);
 });
 
-test("API: проверка ввода, создание и чтение запуска", async () => {
+test("API: input validation, creating and reading a run", async () => {
   await newDatabase();
-  const { api, db } = await start(() => say("вывод"));
+  const { api, db } = await start(() => say("conclusion"));
   const post = (payload: object) => api.inject({ method: "POST", url: "/api/runs", payload });
   assert.equal((await post({ prompt: " " })).statusCode, 400);
-  assert.equal((await post({ prompt: "x", model: "нет" })).statusCode, 400);
-  assert.equal((await api.inject("/api/runs/не-uuid")).statusCode, 400);
+  assert.equal((await post({ prompt: "x", model: "missing" })).statusCode, 400);
+  assert.equal((await api.inject("/api/runs/not-uuid")).statusCode, 400);
   assert.equal((await api.inject(`/api/runs/${randomUUID()}`)).statusCode, 404);
 
-  const { runId, taskId } = (await post({ prompt: "задание" })).json();
-  await until(async () => (await db.getRepository(Run).findOneByOrFail({ id: runId })).status === "completed", "завершение");
+  const { runId, taskId } = (await post({ prompt: "task" })).json();
+  await until(async () => (await db.getRepository(Run).findOneByOrFail({ id: runId })).status === "completed", "completion");
   assert.equal((await api.inject(`/api/runs/${runId}`)).json().tasks.length, 1);
   const task = (await api.inject(`/api/tasks/${taskId}`)).json();
   assert.equal(task.session.messages.length, 2);
@@ -412,25 +412,25 @@ test("API: проверка ввода, создание и чтение зап�
   assert.equal((await api.inject("/")).statusCode, 200);
 });
 
-test("API: история запусков отдаётся от новых к старым, с лимитом и поиском", async () => {
+test("API: run history goes from newest to oldest, with a limit and search", async () => {
   await newDatabase();
-  const { api, queue } = await start(() => say("вывод"), makeConfig(), { pool: false });
-  for (const prompt of ["Первое задание", "скидка 100%", "третье_задание"]) await queue.createRun(prompt, "orchestrator", "big");
+  const { api, queue } = await start(() => say("conclusion"), makeConfig(), { pool: false });
+  for (const prompt of ["Café review", "discount 100%", "third_task"]) await queue.createRun(prompt, "orchestrator", "big");
   const list = async (query: Record<string, string> = {}) => {
     const { runs, hasMore } = (await api.inject({ url: "/api/runs", query })).json();
     return [runs.map((r: Run) => r.prompt), hasMore];
   };
-  assert.deepEqual(await list(), [["третье_задание", "скидка 100%", "Первое задание"], false]);
-  assert.deepEqual(await list({ limit: "2" }), [["третье_задание", "скидка 100%"], true]);
-  assert.deepEqual(await list({ limit: "3" }), [["третье_задание", "скидка 100%", "Первое задание"], false]);
-  assert.deepEqual(await list({ q: "ПЕРВОЕ" }), [["Первое задание"], false]);
-  assert.deepEqual(await list({ q: "%" }), [["скидка 100%"], false]);
-  assert.deepEqual(await list({ q: "_" }), [["третье_задание"], false]);
+  assert.deepEqual(await list(), [["third_task", "discount 100%", "Café review"], false]);
+  assert.deepEqual(await list({ limit: "2" }), [["third_task", "discount 100%"], true]);
+  assert.deepEqual(await list({ limit: "3" }), [["third_task", "discount 100%", "Café review"], false]);
+  assert.deepEqual(await list({ q: "CAFÉ" }), [["Café review"], false]);
+  assert.deepEqual(await list({ q: "%" }), [["discount 100%"], false]);
+  assert.deepEqual(await list({ q: "_" }), [["third_task"], false]);
   assert.deepEqual(await list({ q: "\\" }), [[], false]);
   assert.equal((await api.inject("/api/runs?limit=0")).statusCode, 400);
 });
 
-test("миграции соответствуют сущностям", async () => {
+test("migrations match the entities", async () => {
   await newDatabase();
   const { db } = await start(() => say(""), makeConfig(), { pool: false });
   assert.deepEqual((await db.driver.createSchemaBuilder().log()).upQueries.map((q) => q.query), []);

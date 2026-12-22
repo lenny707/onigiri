@@ -13,16 +13,16 @@ function fake(output: string, prefix = "fake-claude-") {
   chmodSync(bin, 0o755);
   return new ClaudeCliProvider({ PATH: process.env.PATH }, bin);
 }
-const request = { agent: DEFAULT_CONFIG.pool[0]!, maxTokens: 1, system: "", tools: [], messages: [{ role: "user" as const, content: "задание" }], signal: new AbortController().signal };
+const request = { agent: DEFAULT_CONFIG.pool[0]!, maxTokens: 1, system: "", tools: [], messages: [{ role: "user" as const, content: "task" }], signal: new AbortController().signal };
 
-test("проверка claude сообщает, что он не установлен или не авторизован", async () => {
+test("the claude check reports that it is not installed or not signed in", async () => {
   assert.equal(await fake('{"loggedIn":true}').problem(), null);
-  assert.match((await fake('{"loggedIn":false}').problem())!, /не авторизован.*claude auth login/);
+  assert.match((await fake('{"loggedIn":false}').problem())!, /not signed in.*claude auth login/);
   assert.match((await fake('{"loggedIn":false}', "fake claude-").problem())!, /"[^"]+" auth login/);
-  assert.match((await new ClaudeCliProvider({}, "/нет/claude").problem())!, /Не найден claude/);
+  assert.match((await new ClaudeCliProvider({}, "/missing/claude").problem())!, /claude not found/);
 });
 
-test("непонятный вывод claude — временная ошибка, отсутствие claude — окончательная", async () => {
-  await assert.rejects(fake("сбой").complete(request), (err: Error) => !(err instanceof FatalError) && /сбой/.test(err.message));
-  await assert.rejects(new ClaudeCliProvider({}, "/нет/claude").complete(request), FatalError);
+test("unclear claude output is a temporary error, a missing claude is a final one", async () => {
+  await assert.rejects(fake("failure").complete(request), (err: Error) => !(err instanceof FatalError) && /failure/.test(err.message));
+  await assert.rejects(new ClaudeCliProvider({}, "/missing/claude").complete(request), FatalError);
 });

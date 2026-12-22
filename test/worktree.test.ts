@@ -65,7 +65,7 @@ after(async () => {
   await pg.close();
 });
 
-test("worktree получает ветку, свою базу и порт, а после слияния удаляется целиком", async () => {
+test("a worktree gets a branch, its own database and port, and is removed completely after the merge", async () => {
   await worktree("new", runSearch);
   await worktree("new", darkTheme);
   const [first, second] = [envOf(runSearch), envOf(darkTheme)];
@@ -84,40 +84,40 @@ test("worktree получает ветку, свою базу и порт, а п
   await worktree("rm", runSearch);
 });
 
-test("очистка не теряет незакоммиченную и невлитую работу и не трогает запущенный сервер", async () => {
+test("cleanup does not lose uncommitted or unmerged work and does not touch a running server", async () => {
   await worktree("new", keepWork);
-  writeFileSync(join(pathOf(keepWork), "feature.txt"), "работа");
-  await assert.rejects(worktree("rm", keepWork), /незакоммиченные изменения/);
+  writeFileSync(join(pathOf(keepWork), "feature.txt"), "work");
+  await assert.rejects(worktree("rm", keepWork), /uncommitted changes/);
   commit(pathOf(keepWork), "feature");
 
   const server = createServer().listen(Number(envOf(keepWork).PORT), "127.0.0.1");
-  await assert.rejects(worktree("rm", keepWork), /ещё работает сервер/);
+  await assert.rejects(worktree("rm", keepWork), /still running on port/);
   await new Promise((resolve) => server.close(resolve));
   assert.deepEqual(await databases(), [databaseOf(keepWork)]);
 
   const { stdout } = await worktree("rm", keepWork);
-  assert.match(stdout, /не влита/);
-  assert.equal(git("show", `feature/${keepWork}:feature.txt`), "работа");
+  assert.match(stdout, /is not merged/);
+  assert.equal(git("show", `feature/${keepWork}:feature.txt`), "work");
   assert.deepEqual(await databases(), []);
-  await assert.rejects(worktree("new", keepWork), /уже существует/);
+  await assert.rejects(worktree("new", keepWork), /already exists/);
 });
 
-test("неудачное создание ничего не оставляет", async () => {
+test("a failed creation leaves nothing behind", async () => {
   writeSeed("exit 1");
   commit(repo, "broken seed");
   await assert.rejects(worktree("new", broken));
   assert.equal(existsSync(pathOf(broken)), false);
   assert.equal(git("for-each-ref", `refs/heads/feature/${broken}`), "");
   assert.deepEqual(await databases(), []);
-  await assert.rejects(worktree("new", "../Escape"), /не подходит/);
+  await assert.rejects(worktree("new", "../Escape"), /is not valid/);
 });
 
-test("тестовые данные содержат все исходы и не попадают в непустую базу", async () => {
+test("test data covers all outcomes and is not added to a non-empty database", async () => {
   const url = await pg.createDatabase();
   const seed = () => run(process.execPath, ["--import", tsx, script("seed")], { env: { ...process.env, DATABASE_URL: url } });
   await seed();
   const statuses = await query(url, "SELECT status, count(*)::int AS n FROM runs GROUP BY status ORDER BY status");
   assert.deepEqual(statuses, [{ status: "cancelled", n: 1 }, { status: "completed", n: 2 }, { status: "failed", n: 1 }]);
-  await assert.rejects(seed(), /уже есть запуски/);
+  await assert.rejects(seed(), /already has runs/);
   assert.equal((await query(url, "SELECT count(*)::int AS n FROM runs"))[0].n, 4);
 });

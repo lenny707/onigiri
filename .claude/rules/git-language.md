@@ -1,10 +1,8 @@
-# Язык PR и коммитов
+# Language of PRs and commits
 
-Пиши только на английском:
+Write only in English:
 
-- сообщения коммитов, включая merge-коммиты: заголовок и текст;
-- названия и описания PR, комментарии в них.
+- commit messages, including merge commits: subject and body;
+- PR titles, descriptions and comments.
 
-Заголовок — в повелительном наклонении, без точки в конце: `Add run search`, `Fix lease renewal after restart`.
-
-Правило касается только текста в git и GitHub. Общение с пользователем, журнал сессий и сообщения в коде остаются на русском.
+The subject is in the imperative mood, without a trailing period: `Add run search`, `Fix lease renewal after restart`.

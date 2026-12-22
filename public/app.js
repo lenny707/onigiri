@@ -2,8 +2,8 @@ import { $, PROVIDERS, api, dateTime, h, time } from "./dom.js";
 import { openSettings, syncSettings, whenSaved } from "./settings.js";
 
 const STATUS = {
-  queued: "в очереди", running: "в работе", waiting: "на паузе",
-  completed: "готово", failed: "ошибка", cancelled: "отменено",
+  queued: "queued", running: "running", waiting: "paused",
+  completed: "done", failed: "failed", cancelled: "cancelled",
 };
 
 let config;
@@ -34,9 +34,9 @@ const status = (value) => h("span", { class: `status s-${value}` }, STATUS[value
 
 function duration(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 60) return `${s} с`;
-  if (s < 3600) return `${Math.floor(s / 60)} мин ${s % 60} с`;
-  return `${Math.floor(s / 3600)} ч ${Math.floor((s % 3600) / 60)} мин`;
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
 }
 const since = (from) => h("span", { "data-since": from }, duration(Date.now() + clockSkew - new Date(from)));
 function elapsed(task) {
@@ -61,25 +61,25 @@ function select(runId) {
 function renderCounts({ tasks, agents }) {
   const count = (s) => tasks.filter((t) => t.status === s).length;
   const items = [
-    ["Агенты заняты", `${agents.filter((a) => a.taskId).length} из ${agents.length}`],
-    ["В очереди", count("queued")],
-    ["На паузе", count("waiting")],
+    ["Agents busy", `${agents.filter((a) => a.taskId).length} of ${agents.length}`],
+    ["Queued", count("queued")],
+    ["Paused", count("waiting")],
   ];
   paint($("counts"), items, () => items.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, String(value)))));
 }
 
 function renderPool({ agents, tasks, configVersion }) {
   paint($("pool"), [configVersion, agents.map((a) => [a.id, a.taskId, a.busySince]), tasks.map((t) => [t.id, t.title])], () => {
-    if (agents.length === 0) return h("p", { class: "empty" }, "Агенты ещё не запущены.");
+    if (agents.length === 0) return h("p", { class: "empty" }, "Agents have not started yet.");
     const groups = new Map();
     for (const agent of agents) {
       const key = `${agent.configVersion} ${agent.model}`;
       groups.set(key, [...(groups.get(key) ?? []), agent]);
     }
     return h("div", { class: "pool" }, [...groups.values()].map((slots) =>
-      h("div", { class: "pool-group" }, h("p", {}, `${PROVIDERS[slots[0].provider] ?? slots[0].provider} · ${slots[0].model}${slots[0].configVersion === configVersion ? "" : ` · версия ${slots[0].configVersion}`}`), h("div", { class: "slots" }, slots.map((agent) => {
+      h("div", { class: "pool-group" }, h("p", {}, `${PROVIDERS[slots[0].provider] ?? slots[0].provider} · ${slots[0].model}${slots[0].configVersion === configVersion ? "" : ` · version ${slots[0].configVersion}`}`), h("div", { class: "slots" }, slots.map((agent) => {
         const task = tasks.find((t) => t.id === agent.taskId);
-        if (!task) return h("div", { class: "slot" }, h("span", { class: "slot-head" }, agent.id), "свободен");
+        if (!task) return h("div", { class: "slot" }, h("span", { class: "slot-head" }, agent.id), "idle");
         return h("button", { class: "slot busy", "data-key": `slot-${agent.id}`, onclick: () => openTask(task.id) },
           h("span", { class: "slot-head" }, agent.id, agent.busySince && since(agent.busySince)),
           h("strong", {}, task.role),
@@ -89,16 +89,16 @@ function renderPool({ agents, tasks, configVersion }) {
 }
 
 function taskTable(tasks, { tree }) {
-  const head = ["Задача", "Роль", "Модель", "Статус", "Агент", ...(tree ? ["Токены"] : [])];
+  const head = ["Task", "Role", "Model", "Status", "Agent", ...(tree ? ["Tokens"] : [])];
   return h("div", { class: "table", "data-scroll": "table" }, h("table", {},
-    h("thead", {}, h("tr", {}, head.map((t) => h("th", { scope: "col", class: t === "Токены" ? "num" : null }, t)), h("th", { scope: "col", class: "num" }, "Время"))),
+    h("thead", {}, h("tr", {}, head.map((t) => h("th", { scope: "col", class: t === "Tokens" ? "num" : null }, t)), h("th", { scope: "col", class: "num" }, "Time"))),
     h("tbody", {}, tasks.map((t) => h("tr", { class: tree && t.parentId ? "child" : null },
       h("td", {}, h("button", { class: "link", "data-key": `task-${t.id}`, onclick: () => openTask(t.id) }, t.title)),
       h("td", {}, t.role),
       h("td", { class: "mono" }, t.model),
       h("td", {}, status(t.status)),
       h("td", { class: "mono" }, t.agentId ?? "—"),
-      tree && h("td", { class: "num" }, (t.inputTokens + t.outputTokens).toLocaleString("ru")),
+      tree && h("td", { class: "num" }, (t.inputTokens + t.outputTokens).toLocaleString("en")),
       h("td", { class: "num" }, elapsed(t)))))));
 }
 
@@ -106,22 +106,22 @@ function renderQueue(tasks) {
   const order = ["running", "queued", "waiting"];
   const sorted = order.flatMap((s) => tasks.filter((t) => t.status === s));
   paint($("work"), ["queue", sorted], () => [
-    h("h2", {}, "Очередь"),
-    sorted.length ? taskTable(sorted, { tree: false }) : h("p", { class: "empty" }, "Очередь пуста. Отправьте задание, и оркестратор появится здесь."),
+    h("h2", {}, "Queue"),
+    sorted.length ? taskTable(sorted, { tree: false }) : h("p", { class: "empty" }, "The queue is empty. Submit a task and the orchestrator will appear here."),
   ]);
 }
 
 function renderRun(run) {
   paint($("work"), ["run", run], () => [
     h("div", { class: "section-head" },
-      h("h2", {}, "Сессия ", status(run.status)),
+      h("h2", {}, "Session ", status(run.status)),
       h("div", { class: "form-row" },
-        run.status === "running" && h("button", { class: "danger", "data-key": "cancel", onclick: (e) => cancelRun(run.id, e.currentTarget) }, "Отменить"))),
-    h("p", { class: "facts" }, h("span", {}, `Начата ${dateTime(run.createdAt)}`), run.finishedAt && h("span", {}, `Закончена ${dateTime(run.finishedAt)}`),
-      run.configVersion && h("button", { class: "link", "data-key": "config", onclick: () => openSettings(run.configVersion) }, `Версия конфига ${run.configVersion}`)),
+        run.status === "running" && h("button", { class: "danger", "data-key": "cancel", onclick: (e) => cancelRun(run.id, e.currentTarget) }, "Cancel"))),
+    h("p", { class: "facts" }, h("span", {}, `Started ${dateTime(run.createdAt)}`), run.finishedAt && h("span", {}, `Finished ${dateTime(run.finishedAt)}`),
+      run.configVersion && h("button", { class: "link", "data-key": "config", onclick: () => openSettings(run.configVersion) }, `Config version ${run.configVersion}`)),
     h("p", { class: "prompt", "data-scroll": "prompt" }, run.prompt),
     taskTable(run.tasks, { tree: true }),
-    run.output && h("h3", {}, "Вывод оркестратора"),
+    run.output && h("h3", {}, "Orchestrator conclusion"),
     run.output && h("div", { class: "text", "data-scroll": "output" }, run.output),
     run.error && h("div", { class: "text failed" }, run.error),
   ].filter(Boolean));
@@ -130,13 +130,13 @@ function renderRun(run) {
 function renderRuns({ runs, hasMore }) {
   const query = $("search").value.trim();
   paint($("runs"), [selectedRun, runs, hasMore, Boolean(query)], () => {
-    if (runs.length === 0) return h("p", { class: "empty" }, query ? "Ничего не найдено." : "Сессий пока нет.");
+    if (runs.length === 0) return h("p", { class: "empty" }, query ? "Nothing found." : "No sessions yet.");
     const items = runs.map((r) => h("button", { class: "run", "data-key": `run-${r.id}`, "aria-current": String(r.id === selectedRun), onclick: () => select(r.id) },
       h("span", { class: "run-title" }, r.prompt),
       h("span", { class: "run-meta" }, status(r.status), h("span", {}, dateTime(r.createdAt)))));
     if (!hasMore) return items;
-    if (historyLimit >= HISTORY_MAX) return [...items, h("p", { class: "empty" }, "Более старые сессии ищите по заданию.")];
-    return [...items, h("button", { "data-key": "more", onclick: showMore }, "Показать ещё")];
+    if (historyLimit >= HISTORY_MAX) return [...items, h("p", { class: "empty" }, "Use search to find older sessions.")];
+    return [...items, h("button", { "data-key": "more", onclick: showMore }, "Show more")];
   });
 }
 
@@ -148,7 +148,7 @@ function showMore() {
 function renderLogs(logs) {
   const visible = $("problems").checked ? logs.filter((l) => l.level !== "info") : logs;
   paint($("logs"), [selectedRun, visible.map((l) => l.id)], () => visible.length === 0
-    ? h("p", { class: "empty" }, "Записей нет.")
+    ? h("p", { class: "empty" }, "No entries.")
     : visible.map((l) => h("div", { class: `log ${l.level}` },
         h("time", { datetime: l.ts }, time(l.ts)), h("span", { class: "event" }, l.event),
         h("span", { class: "who" }, l.agentId ?? "—"), h("span", { class: "message" }, l.message))));
@@ -176,7 +176,7 @@ async function refresh() {
       run ? renderRun(run) : renderQueue(state.tasks);
     }
   } catch (err) {
-    if (selectedRun && /не найден|Invalid/i.test(err.message)) {
+    if (selectedRun && /not found|Invalid/i.test(err.message)) {
       selectedRun = null;
       showView();
       history.replaceState(null, "", location.pathname);
@@ -199,12 +199,12 @@ async function cancelRun(id, button) {
 
 function blockText(block) {
   if (block.type === "text") return block.text;
-  if (block.type === "thinking" || block.type === "redacted_thinking") return "[размышления модели]";
+  if (block.type === "thinking" || block.type === "redacted_thinking") return "[model reasoning]";
   if (block.type === "tool_use" || block.type === "server_tool_use") return `→ ${block.name}\n${JSON.stringify(block.input, null, 2)}`;
   if (block.type === "tool_result") {
     let content = block.content;
     try { content = JSON.stringify(JSON.parse(content), null, 2); } catch {}
-    return `← результат${block.is_error ? " (ошибка)" : ""}\n${content}`;
+    return `← result${block.is_error ? " (error)" : ""}\n${content}`;
   }
   return `[${block.type}]`;
 }
@@ -215,15 +215,15 @@ async function openTask(id) {
   try { task = await api(`/api/tasks/${id}`); } catch { return void ($("offline").hidden = false); }
   const turns = task.session?.messages ?? [];
   dialog.replaceChildren(h("div", { class: "task-body" },
-    h("div", { class: "section-head" }, h("h2", { id: "task-title" }, task.title), h("button", { onclick: () => dialog.close() }, "Закрыть")),
-    h("p", { class: "facts" }, status(task.status), h("span", {}, `роль ${task.role}`), h("span", { class: "mono" }, task.model),
+    h("div", { class: "section-head" }, h("h2", { id: "task-title" }, task.title), h("button", { onclick: () => dialog.close() }, "Close")),
+    h("p", { class: "facts" }, status(task.status), h("span", {}, `role ${task.role}`), h("span", { class: "mono" }, task.model),
       task.agentId && h("span", { class: "mono" }, task.agentId),
-      h("span", {}, `токены: ${task.inputTokens.toLocaleString("ru")} на входе, ${task.outputTokens.toLocaleString("ru")} на выходе`)),
-    h("div", {}, h("h3", {}, "Поручение"), h("div", { class: "text" }, task.prompt)),
-    task.result && h("div", {}, h("h3", {}, "Результат"), h("div", { class: "text" }, task.result)),
-    task.error && h("div", {}, h("h3", {}, task.status === "failed" ? "Ошибка" : "Ошибка прошлой попытки"), h("div", { class: "text failed" }, task.error)),
-    turns.length > 0 && h("details", {}, h("summary", {}, `Сохранённая сессия, сообщений: ${turns.length}`),
-      turns.map((m) => h("div", { class: "turn" }, h("h3", {}, m.role === "assistant" ? "Модель" : "Вход"),
+      h("span", {}, `tokens: ${task.inputTokens.toLocaleString("en")} in, ${task.outputTokens.toLocaleString("en")} out`)),
+    h("div", {}, h("h3", {}, "Assignment"), h("div", { class: "text" }, task.prompt)),
+    task.result && h("div", {}, h("h3", {}, "Result"), h("div", { class: "text" }, task.result)),
+    task.error && h("div", {}, h("h3", {}, task.status === "failed" ? "Error" : "Error from the previous attempt"), h("div", { class: "text failed" }, task.error)),
+    turns.length > 0 && h("details", {}, h("summary", {}, `Saved session, messages: ${turns.length}`),
+      turns.map((m) => h("div", { class: "turn" }, h("h3", {}, m.role === "assistant" ? "Model" : "Input"),
         h("div", { class: "text" }, typeof m.content === "string" ? m.content : m.content.map(blockText).join("\n\n")))))));
   if (!dialog.open) dialog.showModal();
 }
@@ -262,7 +262,7 @@ $("new-run").addEventListener("submit", async (e) => {
     $("prompt").value = "";
     select(runId);
   } catch (err) {
-    error.textContent = `Не удалось запустить: ${err.message}`;
+    error.textContent = `Could not start: ${err.message}`;
     error.hidden = false;
   } finally {
     button.disabled = false;

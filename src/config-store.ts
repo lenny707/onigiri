@@ -13,7 +13,7 @@ export interface ConfigSnapshot {
 export class ConfigConflictError extends Error {
   statusCode = 409;
   constructor(version: number) {
-    super(`Конфиг уже изменён: текущая версия ${version}`);
+    super(`The config has already changed: the current version is ${version}`);
   }
 }
 
@@ -24,7 +24,7 @@ export class ConfigStore {
   constructor(private db: DataSource) {}
 
   get current(): ConfigSnapshot {
-    if (!this.#current) throw new Error("Конфиг ещё не загружен");
+    if (!this.#current) throw new Error("The config is not loaded yet");
     return this.#current;
   }
 

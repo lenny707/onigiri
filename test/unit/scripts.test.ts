@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const fileOf = (path: string) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 const SESSION = "0123abcd-0000-4000-8000-000000000000";
-const TAGS = "один, два, три, четыре, пять, шесть, семь, восемь, девять, десять";
+const TAGS = "one, two, three, four, five, six, seven, eight, nine, ten";
 
 let root: string;
 beforeEach(() => {
@@ -24,19 +24,33 @@ function write(path: string, text: string) {
 
 const lint = () => spawnSync(process.execPath, [fileOf("scripts/lint-policy.mjs"), root], { encoding: "utf8" });
 
-test("линтер политики находит комментарии и документы без ссылок", () => {
+test("the policy linter finds comments and unlinked documents", () => {
   for (const directory of ["src", "test", "scripts", "public"]) write(`${directory}/ok.ts`, 'export const url = "http://localhost";\n');
-  write("docs/README.md", "[модуль](queue/details.md) [сайт](https://example.com)");
-  write("docs/queue/details.md", "текст");
+  write("docs/README.md", "[module](queue/details.md) [site](https://example.com)");
+  write("docs/queue/details.md", "text");
   assert.equal(lint().status, 0);
 
-  write("src/bad.ts", ["const a = 1; /", "/ пояснение"].join(""));
-  write("docs/queue/orphan.md", "[сам на себя](orphan.md)");
+  write("src/bad.ts", ["const a = 1; /", "/ explanation"].join(""));
+  write("docs/queue/orphan.md", "[to itself](orphan.md)");
   const { status, stderr } = lint();
   assert.equal(status, 1);
   assert.match(stderr, /src\/bad\.ts: comments/);
   assert.match(stderr, /docs\/queue\/orphan\.md: nested/);
   assert.doesNotMatch(stderr, /details/);
+});
+
+test("the policy linter finds Cyrillic text in every kind of repository file", () => {
+  for (const directory of ["src", "test", "scripts", "public", "docs"]) mkdirSync(join(root, directory));
+  const cyrillic = "\u0442\u0435\u043a\u0441\u0442";
+  const checked = ["src/a.ts", "scripts/b.mjs", "roles/c.md", ".claude/rules/d.md", ".claude/hooks/e.sh", ".githooks/pre-push", ".github/workflows/f.yml", "g.json", ".env.example"];
+  const skipped = [".env", "h.log", ".claude/settings.local.json", ".claude/sessions/i.md", ".claude/worktrees/j/k.md", "node_modules/l.md", "coverage/m.html"];
+  for (const path of [...checked, ...skipped]) write(path, "caf\u00e9 \u2014 \u2192");
+  assert.equal(lint().status, 0);
+
+  for (const path of [...checked, ...skipped]) write(path, cyrillic);
+  const { status, stderr } = lint();
+  assert.equal(status, 1);
+  assert.deepEqual(stderr.trim().split("\n").sort(), checked.map((path) => `${path}: text must be in English`).sort());
 });
 
 const directory = () => join(root, ".claude", "sessions");
@@ -53,36 +67,36 @@ type: [${patch.type ?? "tooling, test"}]
 tags: [${patch.tags ?? TAGS}]
 ---
 
-## Задача
-Хуки.
+## Task
+Hooks.
 
-## Решение
-${patch.solution ?? "Сделаны."}
+## Solution
+${patch.solution ?? "Done."}
 
-## Проблемы
-Нет.
+## Problems
+None.
 
-## Что улучшить
-Ускорить тесты.
+## What to improve
+Speed up the tests.
 `;
 function transcript(...calls: { at: string; name?: string; input?: unknown }[]) {
   const lines = calls.map(({ at, name = "Edit", input = {} }) => JSON.stringify({ type: "assistant", timestamp: at, message: { content: [{ type: "tool_use", name, input }] } }));
-  write("transcript.jsonl", [...lines, '{"tool_use" обрыв', '{"type":"user","message":{"content":"\\"tool_use\\""}}'].join("\n"));
+  write("transcript.jsonl", [...lines, '{"tool_use" cut off', '{"type":"user","message":{"content":"\\"tool_use\\""}}'].join("\n"));
   return { transcript_path: join(root, "transcript.jsonl") };
 }
 
-test("при старте создаётся один журнал сессии, агент получает его путь и контекст", () => {
+test("one session journal is created at startup, the agent gets its path and context", () => {
   const { stdout } = journal("start");
   const [name] = journals();
   assert.match(name!, /^\d{4}-\d\d-\d\d-0123abcd\.md$/);
-  assert.match(stdout, /один из череды агентов/);
+  assert.match(stdout, /one in a line of agents/);
   assert.ok(stdout.includes(name!));
   journal("start", { source: "resume" });
   assert.deepEqual(journals(), [name]);
   assert.equal(journal("start", { session_id: undefined }).stdout, "");
 });
 
-test("сессия в worktree пишет журнал в основную копию", () => {
+test("a session in a worktree writes its journal to the main checkout", () => {
   execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"]);
   const path = join(root, "linked");
   execFileSync("git", ["-C", root, "worktree", "add", "-q", path]);
@@ -90,7 +104,7 @@ test("сессия в worktree пишет журнал в основную ко�
   assert.equal(journals().length, 1);
 });
 
-test("разговор без работы обновления не требует, а работа требует", () => {
+test("a conversation without work needs no update, but work does", () => {
   journal("start");
   assert.equal(journal("stop").status, 0);
   assert.equal(journal("stop", transcript({ at: "2020-01-01T00:00:00Z", name: "mcp__ccd_turn__wrap_up" })).status, 0);
@@ -98,15 +112,15 @@ test("разговор без работы обновления не требу�
   const worked = transcript({ at: "2099-01-01T00:00:00Z" });
   const { status, stderr } = journal("stop", worked);
   assert.equal(status, 2);
-  assert.match(stderr, /после последнего обновления/);
-  assert.match(stderr, /пустые разделы: Задача, Решение, Проблемы, Что улучшить/);
+  assert.match(stderr, /after the last update/);
+  assert.match(stderr, /empty sections: Task, Solution, Problems, What to improve/);
 
   const again = journal("stop", { ...worked, stop_hook_active: true });
   assert.equal(again.status, 0);
-  assert.match(JSON.parse(again.stdout).systemMessage, /Обновите журнал/);
+  assert.match(JSON.parse(again.stdout).systemMessage, /Update the session journal/);
 });
 
-test("заполненный журнал получает тему в имени, а новая работа снова требует обновления", () => {
+test("a completed journal gets its topic in the name, and new work requires an update again", () => {
   journal("start");
   writeFileSync(join(directory(), journals()[0]!), entry());
   const past = transcript({ at: "2020-01-01T00:00:00Z" }, { at: "2099-01-01T00:00:00Z", input: { file_path: "x-0123abcd.md" } });
@@ -115,17 +129,17 @@ test("заполненный журнал получает тему в имен�
 
   const path = join(directory(), journals()[0]!);
   utimesSync(path, new Date("2025-01-01"), new Date("2025-01-01"));
-  assert.match(journal("stop", transcript({ at: "2025-06-01T00:00:00Z" })).stderr, /после последнего обновления/);
+  assert.match(journal("stop", transcript({ at: "2025-06-01T00:00:00Z" })).stderr, /after the last update/);
 });
 
-test("журнал сверх лимита, без тегов, темы или типа отклоняется", () => {
+test("a journal over the limit or without tags, topic or type is rejected", () => {
   journal("start");
   const path = join(directory(), journals()[0]!);
   for (const [patch, problem] of [
-    [{ solution: "слово ".repeat(2001) }, /не больше 2000/],
-    [{ tags: "один, один, два" }, /сейчас 2/],
-    [{ topic: "../../Хуки" }, /topic/],
-    [{ type: "магия" }, /type/],
+    [{ solution: "word ".repeat(2001) }, /at most 2000/],
+    [{ tags: "one, one, two" }, /now 2/],
+    [{ topic: "../../Hooks" }, /topic/],
+    [{ type: "magic" }, /type/],
   ] as const) {
     writeFileSync(path, entry(patch));
     assert.match(journal("stop", transcript({ at: "2020-01-01T00:00:00Z" })).stderr, problem);
@@ -139,7 +153,7 @@ function fakeNpm(exitCode: number) {
 const npmCalls = () => readFileSync(join(root, "npm-calls"), "utf8");
 const withFakeNpm = (cwd: string) => ({ encoding: "utf8" as const, cwd, env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, CLAUDE_PROJECT_DIR: root } });
 
-test("Stop-хук проверяет ту копию, где работает агент, и пропускает неизменённую", () => {
+test("the Stop hook checks the checkout where the agent works and skips an unchanged one", () => {
   const stop = (input: object) => spawnSync("bash", [fileOf(".claude/hooks/check.sh")], { ...withFakeNpm(root), input: JSON.stringify(input) });
   write("src/index.ts", "");
   assert.match(stop({ cwd: root }).stdout, /npm install/);
@@ -147,7 +161,7 @@ test("Stop-хук проверяет ту копию, где работает а
   mkdirSync(join(root, "node_modules"));
   fakeNpm(1);
   assert.equal(stop({ cwd: root }).status, 2);
-  assert.match(stop({ cwd: root, stop_hook_active: true }).stdout, /всё ещё не проходит/);
+  assert.match(stop({ cwd: root, stop_hook_active: true }).stdout, /still fails/);
 
   const linked = join(root, ".claude", "worktrees", "feature");
   mkdirSync(join(linked, "node_modules"), { recursive: true });
@@ -156,7 +170,7 @@ test("Stop-хук проверяет ту копию, где работает а
   assert.ok(npmCalls().includes(linked));
 });
 
-test("commit запускает типы, линтер и unit-тесты, push — полную проверку, и ошибка их останавливает", () => {
+test("commit runs types, linter and unit tests, push runs the full check, and an error stops them", () => {
   for (const [hook, expected] of [["pre-commit", ["typecheck", "lint", "test:unit"]], ["pre-push", ["check"]]] as const) {
     copyFileSync(fileOf(`.githooks/${hook}`), join(root, hook));
     rmSync(join(root, "npm-calls"), { force: true });
@@ -169,7 +183,7 @@ test("commit запускает типы, линтер и unit-тесты, push 
   }
 });
 
-test("удаление ветки на сервере не запускает проверку, а отправка коммитов запускает", () => {
+test("deleting a remote branch does not run the check, pushing commits does", () => {
   copyFileSync(fileOf(".githooks/pre-push"), join(root, "pre-push"));
   fakeNpm(1);
   const zero = "0".repeat(40);

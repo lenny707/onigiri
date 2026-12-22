@@ -8,7 +8,7 @@ const dialog = $("settings");
 const state = h("p", { class: "save-state", role: "status" });
 const form = h("form", { class: "settings-form" });
 const history = h("div", { class: "versions" });
-const heading = h("h2", { id: "settings-title" }, "Конфиг пула");
+const heading = h("h2", { id: "settings-title" }, "Pool config");
 const actions = h("div", { class: "form-row" });
 
 let draft;
@@ -23,7 +23,7 @@ let onSaved = () => {};
 dialog.append(h("div", { class: "task-body" },
   h("div", { class: "section-head" }, heading, actions),
   state, form,
-  h("section", {}, h("h3", {}, "История версий"), history)));
+  h("section", {}, h("h3", {}, "Version history"), history)));
 
 function toDraft(config) {
   const pool = config.pool.map((entry) => ({ ...entry }));
@@ -59,7 +59,7 @@ function setState(text, kind = "", ...extra) {
 
 function edited() {
   dirty = true;
-  setState("Есть несохранённые изменения…");
+  setState("There are unsaved changes…");
   schedule(SAVE_DELAY);
 }
 
@@ -73,7 +73,7 @@ async function save() {
   if (!dirty || saving) return;
   saving = true;
   dirty = false;
-  setState("Сохраняю…");
+  setState("Saving…");
   let next = null;
   try {
     const { version } = await api("/api/config", {
@@ -83,18 +83,18 @@ async function save() {
     });
     baseVersion = version;
     if (dirty) next = SAVE_DELAY;
-    else setState(`Сохранено, версия ${version}. Идущие сессии продолжают на своих версиях.`, "ok");
+    else setState(`Saved, version ${version}. Running sessions continue on their own versions.`, "ok");
     onSaved();
     if (dialog.open) void loadHistory();
   } catch (err) {
     if (dirty) next = SAVE_DELAY;
     dirty = true;
     if (err.status === 409) {
-      setState(`${err.message}. Ваши изменения не сохранены. `, "bad", h("button", { type: "button", onclick: loadCurrent }, "Загрузить текущую версию"));
+      setState(`${err.message}. Your changes are not saved. `, "bad", h("button", { type: "button", onclick: loadCurrent }, "Load the current version"));
     } else if (err.status && err.status < 500) {
-      setState(`Не сохранено. ${err.message}`, "bad");
+      setState(`Not saved. ${err.message}`, "bad");
     } else {
-      setState("Не удалось сохранить, повторяю…", "bad");
+      setState("Could not save, retrying…", "bad");
       next = RETRY_DELAY;
     }
   } finally {
@@ -138,7 +138,7 @@ function choice(target, key, label, options, after = () => {}) {
 function modelChoice(source, target, key, label, empty) {
   const select = h("select", { "aria-label": label, "data-models": true },
     h("option", { value: "", selected: !target[key] }, empty),
-    source.pool.map((row, i) => h("option", { value: i, selected: target[key] === row }, row.model || "без названия")));
+    source.pool.map((row, i) => h("option", { value: i, selected: target[key] === row }, row.model || "unnamed")));
   select.addEventListener("change", () => {
     target[key] = source.pool[select.value] ?? null;
     edited();
@@ -148,7 +148,7 @@ function modelChoice(source, target, key, label, empty) {
 
 function renameModels(source) {
   for (const select of form.querySelectorAll("[data-models]")) {
-    source.pool.forEach((row, i) => (select.options[i + 1].textContent = row.model || "без названия"));
+    source.pool.forEach((row, i) => (select.options[i + 1].textContent = row.model || "unnamed"));
   }
 }
 
@@ -172,7 +172,7 @@ function addRow(source) {
 }
 
 function poolRow(source, row) {
-  const fallbacks = h("input", { type: "checkbox", checked: row.fallbacks, disabled: row.provider !== "anthropic", "aria-label": "Запасная модель" });
+  const fallbacks = h("input", { type: "checkbox", checked: row.fallbacks, disabled: row.provider !== "anthropic", "aria-label": "Fallback model" });
   fallbacks.addEventListener("change", () => {
     row.fallbacks = fallbacks.checked;
     edited();
@@ -182,57 +182,57 @@ function poolRow(source, row) {
     if (fallbacks.disabled) fallbacks.checked = row.fallbacks = false;
   };
   return h("tr", {},
-    h("td", {}, textInput(row, "name", "Имя группы")),
-    h("td", {}, choice(row, "provider", "Провайдер", Object.entries(PROVIDERS), providerChanged)),
-    h("td", { "data-model-name": true }, textInput(row, "model", "Модель", () => renameModels(source))),
-    h("td", {}, numberInput(row, "count", "Количество агентов", 1, 100)),
-    h("td", {}, choice(row, "effort", "Усилие", [["", "по умолчанию"], ...EFFORTS.map((e) => [e, e])])),
-    h("td", {}, modelChoice(source, row, "subAgentModel", "Модель суб-агентов", "общая")),
+    h("td", {}, textInput(row, "name", "Group name")),
+    h("td", {}, choice(row, "provider", "Provider", Object.entries(PROVIDERS), providerChanged)),
+    h("td", { "data-model-name": true }, textInput(row, "model", "Model", () => renameModels(source))),
+    h("td", {}, numberInput(row, "count", "Number of agents", 1, 100)),
+    h("td", {}, choice(row, "effort", "Effort", [["", "default"], ...EFFORTS.map((e) => [e, e])])),
+    h("td", {}, modelChoice(source, row, "subAgentModel", "Sub-agent model", "shared")),
     h("td", {}, fallbacks),
-    h("td", {}, h("button", { type: "button", class: "danger", disabled: source.pool.length === 1, "aria-label": `Удалить группу ${row.name}`, onclick: () => removeRow(source, row) }, "Удалить")));
+    h("td", {}, h("button", { type: "button", class: "danger", disabled: source.pool.length === 1, "aria-label": `Delete group ${row.name}`, onclick: () => removeRow(source, row) }, "Delete")));
 }
 
 function renderForm(source) {
   const { orchestrator, subAgents, queue, limits } = source;
-  const columns = ["Группа", "Провайдер", "Модель", "Агентов", "Усилие", "Модель суб-агентов", "Запасная", ""];
+  const columns = ["Group", "Provider", "Model", "Agents", "Effort", "Sub-agent model", "Fallback", ""];
   form.replaceChildren(h("fieldset", { disabled: viewing !== null },
     h("div", { class: "table" }, h("table", { class: "pool-edit" },
       h("thead", {}, h("tr", {}, columns.map((c) => h("th", { scope: "col" }, c)))),
       h("tbody", {}, source.pool.map((row) => poolRow(source, row))))),
-    viewing === null && h("div", {}, h("button", { type: "button", onclick: () => addRow(source) }, "Добавить группу")),
+    viewing === null && h("div", {}, h("button", { type: "button", onclick: () => addRow(source) }, "Add group")),
     h("div", { class: "fields" },
-      field("Модель оркестратора", modelChoice(source, orchestrator, "model", "Модель оркестратора", "не выбрана")),
-      field("Роль оркестратора", choice(orchestrator, "role", "Роль оркестратора", [...new Set([orchestrator.role, ...roles])].map((r) => [r, r]))),
-      field("Модель суб-агентов", modelChoice(source, subAgents, "defaultModel", "Модель суб-агентов по умолчанию", "не выбрана")),
-      field("Суб-агентов за раз", numberInput(orchestrator, "maxSubAgents", "Суб-агентов за раз")),
-      field("Групп суб-агентов", numberInput(orchestrator, "maxSpawnRounds", "Групп суб-агентов за задание")),
-      field("Ходов на задачу", numberInput(limits, "maxTurns", "Ходов на задачу")),
-      field("Токенов на ответ (API)", numberInput(limits, "maxTokens", "Токенов на ответ")),
-      field("Попыток", numberInput(queue, "maxAttempts", "Попыток")),
-      field("Пауза перед повтором, мс", numberInput(queue, "retryDelayMs", "Пауза перед повтором", 0)),
-      field("Опрос очереди, мс", numberInput(queue, "pollIntervalMs", "Опрос очереди")),
-      field("Сигнал агента, мс", numberInput(queue, "heartbeatMs", "Сигнал агента")),
-      field("Агент считается пропавшим, мс", numberInput(queue, "staleAfterMs", "Агент считается пропавшим")))));
+      field("Orchestrator model", modelChoice(source, orchestrator, "model", "Orchestrator model", "not selected")),
+      field("Orchestrator role", choice(orchestrator, "role", "Orchestrator role", [...new Set([orchestrator.role, ...roles])].map((r) => [r, r]))),
+      field("Sub-agent model", modelChoice(source, subAgents, "defaultModel", "Default sub-agent model", "not selected")),
+      field("Sub-agents at once", numberInput(orchestrator, "maxSubAgents", "Sub-agents at once")),
+      field("Sub-agent groups", numberInput(orchestrator, "maxSpawnRounds", "Sub-agent groups per task")),
+      field("Turns per task", numberInput(limits, "maxTurns", "Turns per task")),
+      field("Tokens per answer (API)", numberInput(limits, "maxTokens", "Tokens per answer")),
+      field("Attempts", numberInput(queue, "maxAttempts", "Attempts")),
+      field("Delay before retry, ms", numberInput(queue, "retryDelayMs", "Delay before retry", 0)),
+      field("Queue polling, ms", numberInput(queue, "pollIntervalMs", "Queue polling")),
+      field("Agent heartbeat, ms", numberInput(queue, "heartbeatMs", "Agent heartbeat")),
+      field("Agent considered lost after, ms", numberInput(queue, "staleAfterMs", "Agent considered lost after")))));
 }
 
 async function loadHistory() {
   try {
     const versions = await api("/api/config/versions");
     history.replaceChildren(...versions.map((v) => h("button", { type: "button", class: "version", "aria-current": String(v.version === (viewing ?? baseVersion)), onclick: () => (v.version === baseVersion ? showDraft() : showVersion(v.version)) },
-      h("strong", {}, `Версия ${v.version}`),
-      h("span", {}, dateTime(v.createdAt)), h("span", {}, `сессий: ${v.runs}`))));
+      h("strong", {}, `Version ${v.version}`),
+      h("span", {}, dateTime(v.createdAt)), h("span", {}, `sessions: ${v.runs}`))));
   } catch {
-    history.replaceChildren(h("p", { class: "error-text" }, "Не удалось загрузить историю."));
+    history.replaceChildren(h("p", { class: "error-text" }, "Could not load the history."));
   }
 }
 
 function renderActions(...buttons) {
-  actions.replaceChildren(...buttons, h("button", { type: "button", onclick: () => dialog.close() }, "Закрыть"));
+  actions.replaceChildren(...buttons, h("button", { type: "button", onclick: () => dialog.close() }, "Close"));
 }
 
 function showDraft() {
   viewing = null;
-  heading.textContent = "Конфиг пула";
+  heading.textContent = "Pool config";
   state.hidden = false;
   renderActions();
   renderForm(draft);
@@ -244,14 +244,14 @@ async function showVersion(version) {
   try {
     found = await api(`/api/config/versions/${version}`);
   } catch (err) {
-    return setState(`Не удалось открыть версию ${version}: ${err.message}`, "bad");
+    return setState(`Could not open version ${version}: ${err.message}`, "bad");
   }
   viewing = version;
-  heading.textContent = `Версия ${version}, только просмотр`;
+  heading.textContent = `Version ${version}, read-only`;
   state.hidden = true;
   renderActions(
-    h("button", { type: "button", onclick: showDraft }, "К текущей"),
-    version !== baseVersion && h("button", { type: "button", class: "primary", onclick: () => restore(found.config) }, "Восстановить"));
+    h("button", { type: "button", onclick: showDraft }, "Back to current"),
+    version !== baseVersion && h("button", { type: "button", class: "primary", onclick: () => restore(found.config) }, "Restore"));
   renderForm(toDraft(found.config));
   void loadHistory();
 }
@@ -268,7 +268,7 @@ async function loadCurrent() {
     adopt(await api("/api/config"));
     showDraft();
   } catch (err) {
-    setState(`Не удалось загрузить конфиг: ${err.message}`, "bad");
+    setState(`Could not load the config: ${err.message}`, "bad");
   }
 }
 
@@ -278,7 +278,7 @@ function adopt(current) {
   draft = toDraft(current.config);
   baseVersion = current.version;
   roles = current.roles.map((r) => r.name);
-  setState(`Изменения сохраняются автоматически. Текущая версия ${baseVersion}.`);
+  setState(`Changes are saved automatically. Current version ${baseVersion}.`);
 }
 
 export function syncSettings(current) {

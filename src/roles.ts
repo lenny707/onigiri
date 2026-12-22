@@ -18,11 +18,11 @@ export type Roles = Map<string, Role>;
 
 export function parseRole(text: string, file: string): Role {
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(text);
-  if (!match) throw new Error(`${file}: нет frontmatter между строками ---`);
+  if (!match) throw new Error(`${file}: no frontmatter between --- lines`);
   const meta = FrontmatterSchema.safeParse(parse(match[1]!));
   if (!meta.success) throw new Error(`${file}:\n${z.prettifyError(meta.error)}`);
   const prompt = match[2]!.trim();
-  if (!prompt) throw new Error(`${file}: пустое описание роли`);
+  if (!prompt) throw new Error(`${file}: empty role description`);
   return { ...meta.data, prompt };
 }
 
@@ -30,7 +30,7 @@ export function loadRoles(dir = "roles"): Roles {
   const roles: Roles = new Map();
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".md")).sort()) {
     const role = parseRole(readFileSync(join(dir, file), "utf8"), file);
-    if (roles.has(role.name)) throw new Error(`${file}: роль "${role.name}" уже описана`);
+    if (roles.has(role.name)) throw new Error(`${file}: role "${role.name}" is already defined`);
     roles.set(role.name, role);
   }
   return roles;
@@ -44,9 +44,9 @@ export class RoleMismatchError extends Error {
 
 export function checkRoles(config: PoolConfig, roles: Roles): void {
   const { role } = config.orchestrator;
-  if (!roles.has(role)) throw new RoleMismatchError(`Нет роли оркестратора "${role}" в roles/`);
+  if (!roles.has(role)) throw new RoleMismatchError(`There is no orchestrator role "${role}" in roles/`);
   for (const { name, model } of roles.values()) {
-    if (model && !inPool(model, config)) throw new RoleMismatchError(`Роль "${name}": модели "${model}" нет в pool`);
+    if (model && !inPool(model, config)) throw new RoleMismatchError(`Role "${name}": model "${model}" is not in pool`);
   }
 }
 

@@ -15,7 +15,7 @@ const fresh = !existsSync(".pgdata/PG_VERSION");
 if (fresh) await pg.initialise();
 await pg.start();
 if (fresh) await pg.createDatabase("pipe");
-console.log("Postgres: postgres://pipe:pipe@127.0.0.1:5433/pipe (Ctrl+C — остановить)");
+console.log("Postgres: postgres://pipe:pipe@127.0.0.1:5433/pipe (Ctrl+C to stop)");
 
 const keepAlive = setInterval(() => {}, 1 << 30);
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

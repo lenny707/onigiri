@@ -51,7 +51,7 @@ export async function createApi(deps: {
     if (err instanceof z.ZodError) return reply.code(400).send({ error: z.prettifyError(err) });
     const status = err.statusCode ?? 500;
     if (status >= 500) console.error(err);
-    return reply.code(status).send({ error: status >= 500 ? "Внутренняя ошибка сервера" : err.message });
+    return reply.code(status).send({ error: status >= 500 ? "Internal server error" : err.message });
   });
 
   await app.register(fastifyStatic, { root: fileURLToPath(new URL("../public", import.meta.url)) });
@@ -71,7 +71,7 @@ export async function createApi(deps: {
     const config = parsePoolConfig(raw);
     checkRoles(config, roles);
     const { version } = await configs.save(config, baseVersion);
-    onConfigSaved(config).catch((err) => console.error("Проверка провайдеров:", errorText(err)));
+    onConfigSaved(config).catch((err) => console.error("Checking providers:", errorText(err)));
     return { version };
   });
 
@@ -89,7 +89,7 @@ export async function createApi(deps: {
   app.get("/api/config/versions/:version", async (req, reply) => {
     const { version } = VersionId.parse(req.params);
     const found = await db.getRepository(ConfigVersion).findOneBy({ version });
-    return found ?? reply.code(404).send({ error: "Версия конфига не найдена" });
+    return found ?? reply.code(404).send({ error: "Config version not found" });
   });
 
   app.get("/api/state", async () => {
@@ -124,15 +124,15 @@ export async function createApi(deps: {
     const { version, config } = configs.current;
     const role = body.role ?? config.orchestrator.role;
     const model = body.model ?? config.orchestrator.model;
-    if (!roles.has(role)) return reply.code(400).send({ error: `Нет роли "${role}"` });
-    if (!config.pool.some((p) => p.model === model)) return reply.code(400).send({ error: `Модели "${model}" нет в пуле` });
+    if (!roles.has(role)) return reply.code(400).send({ error: `There is no role "${role}"` });
+    if (!config.pool.some((p) => p.model === model)) return reply.code(400).send({ error: `Model "${model}" is not in the pool` });
     return reply.code(201).send(await queue.createRun(body.prompt, role, model, version));
   });
 
   app.get("/api/runs/:id", async (req, reply) => {
     const { id } = Id.parse(req.params);
     const run = await db.getRepository(Run).findOneBy({ id });
-    if (!run) return reply.code(404).send({ error: "Запуск не найден" });
+    if (!run) return reply.code(404).send({ error: "Run not found" });
     const tasks = await db.getRepository(Task).find({
       select: TASK_SUMMARY,
       where: { runId: id },
@@ -144,13 +144,13 @@ export async function createApi(deps: {
   app.post("/api/runs/:id/cancel", async (req, reply) => {
     const { id } = Id.parse(req.params);
     if (await queue.cancelRun(id)) return { ok: true };
-    return reply.code(409).send({ error: "Запуск не найден или уже завершён" });
+    return reply.code(409).send({ error: "Run not found or already finished" });
   });
 
   app.get("/api/tasks/:id", async (req, reply) => {
     const { id } = Id.parse(req.params);
     const task = await db.getRepository(Task).findOneBy({ id });
-    if (!task) return reply.code(404).send({ error: "Задача не найдена" });
+    if (!task) return reply.code(404).send({ error: "Task not found" });
     const { lockToken: _, ...rest } = task;
     const session = await db.getRepository(Session).findOneBy({ taskId: id });
     return { ...rest, session };

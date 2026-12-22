@@ -48,7 +48,7 @@ export class AgentPool {
     this.#sync = first.catch(() => {});
     await first;
     const orphaned = await queue.orphanedModels([...this.#slots.values()].map((s) => s.entry.model));
-    if (orphaned.length > 0) await log.warn("pool.no_agent", `В очереди есть задачи для моделей, которых нет в пуле: ${orphaned.join(", ")}`);
+    if (orphaned.length > 0) await log.warn("pool.no_agent", `The queue has tasks for models that are not in the pool: ${orphaned.join(", ")}`);
 
     void this.#listen();
     this.#timer = setInterval(() => void this.#maintain(), MAINTENANCE_MS);
@@ -72,7 +72,7 @@ export class AgentPool {
         this.#syncQueued = false;
         return this.#reconcile();
       })
-      .catch((err) => console.error("Применение конфига:", errorText(err)));
+      .catch((err) => console.error("Applying the config:", errorText(err)));
     return this.#sync;
   }
 
@@ -108,7 +108,7 @@ export class AgentPool {
 
     if (this.#appliedVersion !== version) {
       this.#appliedVersion = version;
-      await log.info("pool.configured", `Версия конфига ${version}: ${config.pool.map((p) => `${p.name} × ${p.count}`).join(", ")}`);
+      await log.info("pool.configured", `Config version ${version}: ${config.pool.map((p) => `${p.name} × ${p.count}`).join(", ")}`);
     }
   }
 
@@ -160,17 +160,17 @@ export class AgentPool {
 
     try {
       await agents.update(id, { taskId: task.id, busySince: () => "now()" });
-      await log.info("task.claimed", `Роль ${task.role}, попытка ${task.attempts}: ${task.title}`, ctx(task));
+      await log.info("task.claimed", `Role ${task.role}, attempt ${task.attempts}: ${task.title}`, ctx(task));
       await runner.run(task, config, entry, providers[entry.provider], signal);
     } catch (err) {
       if (this.#stop.signal.aborted) {
         await queue.release(task);
-        await log.warn("task.released", "Сервер останавливается, задача возвращена в очередь", ctx(task));
+        await log.warn("task.released", "The server is stopping, the task was returned to the queue", ctx(task));
       } else if (lost.signal.aborted || err instanceof LeaseLostError) {
-        await log.warn("task.lost", "Работа прервана: задачу отменили или передали другому агенту", ctx(task));
+        await log.warn("task.lost", "Work interrupted: the task was cancelled or given to another agent", ctx(task));
       } else {
         const outcome = await queue.fail(task, errorText(err), !(err instanceof FatalError));
-        if (outcome === "retry") await log.warn("task.retry", `Ошибка, будет повтор: ${errorText(err)}`, ctx(task));
+        if (outcome === "retry") await log.warn("task.retry", `Error, will retry: ${errorText(err)}`, ctx(task));
         if (outcome === "failed") await log.error("task.failed", errorText(err), ctx(task));
       }
     } finally {
@@ -197,7 +197,7 @@ export class AgentPool {
         .execute();
       await this.deps.queue.reapStale();
     } catch (err) {
-      console.error("Обслуживание очереди:", errorText(err));
+      console.error("Queue maintenance:", errorText(err));
     }
   }
 

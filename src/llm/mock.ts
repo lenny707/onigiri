@@ -16,13 +16,13 @@ export class MockProvider implements LlmProvider {
 
     if (spawn && !resumed) {
       return this.#reply(req, "tool_use", [
-        { type: "text", text: "Разобью задание на независимые части.", citations: null },
+        { type: "text", text: "I will split the task into independent parts.", citations: null },
         { type: "tool_use", id: `toolu_mock_${randomUUID()}`, name: "spawn_agents", input: this.#plan(spawn, prompt) },
       ]);
     }
     const text = resumed
-      ? `[mock] Вывод оркестратора по заданию «${prompt}».\n\nПолучены результаты суб-агентов:\n${this.#summary(last as any[])}`
-      : `[mock] Результат агента (${req.agent.model}).\n\nПоручение: ${prompt}`;
+      ? `[mock] Orchestrator conclusion for the task "${prompt}".\n\nSub-agent results received:\n${this.#summary(last as any[])}`
+      : `[mock] Agent result (${req.agent.model}).\n\nAssignment: ${prompt}`;
     return this.#reply(req, "end_turn", [{ type: "text", text, citations: null }]);
   }
 
@@ -39,8 +39,8 @@ export class MockProvider implements LlmProvider {
     return {
       agents: Array.from({ length: agents.maxItems }, (_, i) => ({
         role: roles[i % roles.length],
-        title: `Часть ${i + 1}`,
-        task: `Разбери часть ${i + 1} задания: ${prompt}`,
+        title: `Part ${i + 1}`,
+        task: `Work on part ${i + 1} of the task: ${prompt}`,
       })),
     };
   }

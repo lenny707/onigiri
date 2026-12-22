@@ -8,7 +8,7 @@ import { parseArgs, parseEnv } from "node:util";
 import pg from "pg";
 import { DEFAULT_DATABASE_URL } from "../src/db/default-url.ts";
 
-const USAGE = "Использование: npm run wt:new -- <slug> | npm run wt:rm -- <slug> [--force]";
+const USAGE = "Usage: npm run wt:new -- <slug> | npm run wt:rm -- <slug> [--force]";
 const BASE_BRANCH = "main";
 const SLUG = /^[a-z][a-z\d]*(-[a-z\d]+)*$/;
 const MAX_SLUG_LENGTH = 40;
@@ -44,7 +44,7 @@ function errorText(err: unknown): string {
 
 function describe(slug: string) {
   if (!SLUG.test(slug) || slug.length > MAX_SLUG_LENGTH) {
-    throw new Error(`Имя «${slug}» не подходит: нужны латинские слова через дефис, до ${MAX_SLUG_LENGTH} символов, например run-search`);
+    throw new Error(`The name "${slug}" is not valid: use Latin words joined by hyphens, up to ${MAX_SLUG_LENGTH} characters, for example run-search`);
   }
   const database = `pipe_wt_${slug.replaceAll("-", "_")}`;
   return { path: join(worktreesDir, slug), branch: `feature/${slug}`, database, databaseUrl: urlFor(database) };
@@ -53,7 +53,7 @@ function describe(slug: string) {
 function urlFor(database: string): string {
   const url = new URL(serverUrl);
   if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) {
-    throw new Error(`Временные базы создаются только на локальном Postgres, а DATABASE_URL указывает на ${url.hostname}`);
+    throw new Error(`Temporary databases are created only on a local Postgres, but DATABASE_URL points to ${url.hostname}`);
   }
   url.pathname = `/${database}`;
   return url.href;
@@ -88,12 +88,12 @@ async function openServer(): Promise<pg.Client> {
     stdio: ["ignore", log, log],
   });
   server.unref();
-  console.log(`Postgres не был запущен, запускаю в фоне. Остановить: kill ${server.pid}`);
+  console.log(`Postgres was not running, starting it in the background. To stop it: kill ${server.pid}`);
   for (const deadline = Date.now() + 30_000; Date.now() < deadline && server.exitCode === null; await sleep(300)) {
     const client = await connectToServer().catch(() => null);
     if (client) return client;
   }
-  throw new Error(`Postgres не запустился, подробности в ${logPath}`);
+  throw new Error(`Postgres did not start, see details in ${logPath}`);
 }
 
 function dockerAvailable(): boolean {
@@ -126,7 +126,7 @@ async function choosePort(): Promise<number> {
   for (let port = FIRST_PORT; port <= LAST_PORT; port++) {
     if (!taken.has(port) && !(await isListening(port))) return port;
   }
-  throw new Error(`Нет свободных портов в диапазоне ${FIRST_PORT}–${LAST_PORT}`);
+  throw new Error(`No free ports in the range ${FIRST_PORT}–${LAST_PORT}`);
 }
 
 function writeEnv(path: string, port: number, databaseUrl: string): void {
@@ -138,10 +138,10 @@ function writeEnv(path: string, port: number, databaseUrl: string): void {
 
 async function create(slug: string): Promise<void> {
   const { path, branch, database, databaseUrl } = describe(slug);
-  if (existsSync(path)) throw new Error(`Worktree уже существует: ${path}`);
-  if (gitSucceeds("show-ref", "--verify", "--quiet", `refs/heads/${branch}`)) throw new Error(`Ветка ${branch} уже существует`);
+  if (existsSync(path)) throw new Error(`Worktree already exists: ${path}`);
+  if (gitSucceeds("show-ref", "--verify", "--quiet", `refs/heads/${branch}`)) throw new Error(`Branch ${branch} already exists`);
   if (git("-C", mainRoot, "status", "--porcelain")) {
-    console.warn(`Внимание: в основной копии есть незакоммиченные изменения, в worktree они не попадут (основа — ${BASE_BRANCH}).`);
+    console.warn(`Warning: the main checkout has uncommitted changes, they will not be in the worktree (it is based on ${BASE_BRANCH}).`);
   }
 
   const undo: (() => unknown)[] = [];
@@ -162,16 +162,16 @@ async function create(slug: string): Promise<void> {
     console.log(
       [
         "",
-        "Worktree готов.",
-        `Папка:  ${path}`,
-        `Ветка:  ${branch}`,
-        `База:   ${database}`,
-        `Адрес:  http://127.0.0.1:${port}`,
-        `Запуск: cd "${path}" && npm run start:mock`,
+        "Worktree is ready.",
+        `Folder:   ${path}`,
+        `Branch:   ${branch}`,
+        `Database: ${database}`,
+        `Address:  http://127.0.0.1:${port}`,
+        `Start:    cd "${path}" && npm run start:mock`,
       ].join("\n"),
     );
   } catch (err) {
-    console.error("Не получилось, убираю созданное…");
+    console.error("Failed, removing what was created…");
     for (const step of undo.reverse()) {
       try {
         await step();
@@ -191,12 +191,12 @@ async function remove(slug: string, force: boolean): Promise<void> {
   if (exists) {
     const target = realpathSync(path);
     if (`${realpathSync(process.cwd())}${sep}`.startsWith(`${target}${sep}`)) {
-      throw new Error(`Нельзя удалить worktree изнутри. Выполните команду из ${mainRoot}`);
+      throw new Error(`A worktree cannot be removed from inside it. Run the command from ${mainRoot}`);
     }
     const port = assignedPort(path);
-    if (port && (await isListening(port))) throw new Error(`На порту ${port} ещё работает сервер этого worktree, сначала остановите его`);
+    if (port && (await isListening(port))) throw new Error(`The server of this worktree is still running on port ${port}, stop it first`);
     if (!force && git("-C", path, "status", "--porcelain")) {
-      throw new Error("В worktree есть незакоммиченные изменения. Закоммитьте их или удалите вместе с ними: --force");
+      throw new Error("The worktree has uncommitted changes. Commit them, or delete it together with them: --force");
     }
   }
 
@@ -208,14 +208,14 @@ async function remove(slug: string, force: boolean): Promise<void> {
   }
   if (exists) git("worktree", "remove", "--force", path);
   git("worktree", "prune");
-  console.log(`Удалены worktree ${path} и база ${database}`);
+  console.log(`Removed worktree ${path} and database ${database}`);
 
   if (!gitSucceeds("show-ref", "--verify", "--quiet", `refs/heads/${branch}`)) return;
   if (gitSucceeds("merge-base", "--is-ancestor", branch, BASE_BRANCH)) {
     git("branch", "-D", branch);
-    console.log(`Ветка ${branch} влита в ${BASE_BRANCH} и удалена`);
+    console.log(`Branch ${branch} is merged into ${BASE_BRANCH} and has been deleted`);
   } else {
-    console.log(`Ветка ${branch} не влита в ${BASE_BRANCH}, оставляю её`);
+    console.log(`Branch ${branch} is not merged into ${BASE_BRANCH}, keeping it`);
   }
 }
 

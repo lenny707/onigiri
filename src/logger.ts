@@ -15,7 +15,7 @@ export class Logger {
     try {
       await this.db.getRepository(Log).insert({ level, event, message: clean(message), ...ctx });
     } catch (err) {
-      console.error("Не удалось записать лог:", errorText(err));
+      console.error("Could not write the log:", errorText(err));
     }
   }
   info = (event: string, message: string, ctx?: LogContext) => this.write("info", event, message, ctx);
