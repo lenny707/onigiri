@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { In, IsNull, type DataSource, type EntityManager, type FindOptionsWhere, type UpdateResult } from "typeorm";
-import type { Config } from "./config.ts";
-import { Run, Session, Task } from "./db/entities.ts";
+import type { ConfigStore } from "./config-store.ts";
+import { ConfigVersion, Run, Session, Task } from "./db/entities.ts";
 import { clean, type Logger } from "./logger.ts";
 import { ACTIVE_STATUSES, TRANSITIONS, type Transition } from "./transitions.ts";
 
@@ -22,26 +22,27 @@ export class LeaseLostError extends Error {
 }
 
 export class TaskQueue {
-  constructor(private db: DataSource, private config: Config, private log: Logger) {}
+  constructor(private db: DataSource, private configs: ConfigStore, private log: Logger) {}
 
-  async createRun(prompt: string, role: string, model: string): Promise<{ runId: string; taskId: string }> {
+  async createRun(prompt: string, role: string, model: string, configVersion = this.configs.current.version): Promise<{ runId: string; taskId: string }> {
     const ids = await this.db.transaction(async (tx) => {
-      const run = await tx.save(tx.create(Run, { prompt: clean(prompt) }));
+      const run = await tx.save(tx.create(Run, { prompt: clean(prompt), configVersion }));
       const task = await tx.save(
         tx.create(Task, { runId: run.id, role, model, title: clean(prompt).slice(0, 120), prompt: clean(prompt) }),
       );
       await notify(tx);
       return { runId: run.id, taskId: task.id };
     });
-    await this.log.info("run.created", `Запуск создан, задача «${role}» (${model}) в очереди`, ids);
+    await this.log.info("run.created", `Запуск создан, задача «${role}» (${model}) в очереди, версия конфига ${configVersion}`, ids);
     return ids;
   }
 
-  async claim(agentId: string, model: string): Promise<ClaimedTask | null> {
+  async claim(agentId: string, model: string, configVersion = this.configs.current.version): Promise<ClaimedTask | null> {
     return this.db.transaction(async (tx) => {
       const task = await tx
         .createQueryBuilder(Task, "t")
         .where("t.status = 'queued' AND t.model = :model AND t.availableAt <= now()", { model })
+        .andWhere("t.run_id IN (SELECT id FROM runs WHERE config_version = :configVersion)", { configVersion })
         .orderBy("t.priority", "DESC")
         .addOrderBy("t.queuedAt", "ASC")
         .limit(1)
@@ -114,8 +115,9 @@ export class TaskQueue {
         throw err;
       });
       if (!current) return "lost";
-      if (retryable && current.attempts < this.config.queue.maxAttempts) {
-        const delay = this.config.queue.retryDelayMs * 2 ** (current.attempts - 1);
+      const { maxAttempts, retryDelayMs } = (await this.configs.forRun(task.runId, tx)).queue;
+      if (retryable && current.attempts < maxAttempts) {
+        const delay = retryDelayMs * 2 ** (current.attempts - 1);
         await move(tx, "retry", { id: task.id }, {
           error: clean(error),
           availableAt: () => `now() + interval '${Math.round(delay)} milliseconds'`,
@@ -140,9 +142,10 @@ export class TaskQueue {
   async reapStale(): Promise<void> {
     const stale = (await this.db
       .createQueryBuilder(Task, "t")
-      .where("t.status = 'running' AND t.heartbeatAt < now() - :ms * interval '1 millisecond'", {
-        ms: this.config.queue.staleAfterMs,
-      })
+      .innerJoin(Run, "r", "r.id = t.run_id")
+      .innerJoin(ConfigVersion, "c", "c.version = r.config_version")
+      .where("t.status = 'running'")
+      .andWhere("t.heartbeatAt < now() - (c.config->'queue'->>'staleAfterMs')::integer * interval '1 millisecond'")
       .getMany()) as ClaimedTask[];
     for (const task of stale) {
       const outcome = await this.fail(task, `Агент ${task.agentId} перестал отвечать`, true);
@@ -170,6 +173,16 @@ export class TaskQueue {
 
   loadSession(taskId: string): Promise<Session | null> {
     return this.db.getRepository(Session).findOneBy({ taskId });
+  }
+
+  async activeConfigVersions(): Promise<number[]> {
+    const rows = await this.db
+      .createQueryBuilder(Run, "r")
+      .select("DISTINCT r.config_version", "version")
+      .where("r.status = 'running' AND r.config_version IS NOT NULL")
+      .orderBy("version", "DESC")
+      .getRawMany<{ version: number }>();
+    return rows.map((r) => r.version);
   }
 
   async orphanedModels(models: string[]): Promise<string[]> {

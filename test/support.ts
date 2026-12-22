@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import pg from "pg";
-import { parseConfig, type Config } from "../src/config.ts";
-import { DEFAULT_DATABASE_URL } from "../src/db/data-source.ts";
+import { parsePoolConfig, type PoolConfig } from "../src/config.ts";
+import { DEFAULT_DATABASE_URL } from "../src/db/default-url.ts";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
@@ -38,9 +38,8 @@ export async function openPostgres() {
   };
 }
 
-export const makeConfig = (patch: Record<string, unknown> = {}): Config =>
-  parseConfig({
-    server: { host: "127.0.0.1", port: 0 },
+export const makeConfig = (patch: Record<string, unknown> = {}): PoolConfig =>
+  parsePoolConfig({
     orchestrator: { role: "orchestrator", model: "big", maxSubAgents: 3, maxSpawnRounds: 2 },
     subAgents: { defaultModel: "small" },
     pool: [

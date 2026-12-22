@@ -1,10 +1,18 @@
 import "reflect-metadata";
 import { Column, Entity, Index, JoinColumn, ManyToOne, PrimaryColumn, PrimaryGeneratedColumn } from "typeorm";
 import type { Relation } from "typeorm";
+import type { PoolConfig } from "../config.ts";
 import type { Message, ToolDef, ToolResult } from "../llm/types.ts";
 import type { TaskStatus } from "../transitions.ts";
 
 export type RunStatus = "running" | "completed" | "failed" | "cancelled";
+
+@Entity("config_versions")
+export class ConfigVersion {
+  @PrimaryColumn("integer") version: number;
+  @Column("json") config: PoolConfig;
+  @Column("timestamptz", { name: "created_at", default: () => "now()" }) createdAt: Date;
+}
 
 @Entity("runs")
 export class Run {
@@ -13,6 +21,9 @@ export class Run {
   @Column("text", { default: "running" }) status: RunStatus;
   @Column("text", { nullable: true }) output: string | null;
   @Column("text", { nullable: true }) error: string | null;
+  @Column("integer", { name: "config_version", nullable: true }) configVersion: number | null;
+  @ManyToOne(() => ConfigVersion, { nullable: true })
+  @JoinColumn({ name: "config_version", foreignKeyConstraintName: "runs_config_fk" }) config?: Relation<ConfigVersion> | null;
   @Column("timestamptz", { name: "created_at", default: () => "now()" }) createdAt: Date;
   @Column("timestamptz", { name: "finished_at", nullable: true }) finishedAt: Date | null;
 }
@@ -79,6 +90,7 @@ export class Agent {
   @Column("text") instance: string;
   @Column("text") model: string;
   @Column("text") provider: string;
+  @Column("integer", { name: "config_version", nullable: true }) configVersion: number | null;
   @Column("uuid", { name: "task_id", nullable: true }) taskId: string | null;
   @Column("timestamptz", { name: "busy_since", nullable: true }) busySince: Date | null;
   @Column("timestamptz", { name: "last_seen_at", default: () => "now()" }) lastSeenAt: Date;

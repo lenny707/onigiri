@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { DataSource } from "typeorm";
+import { ConfigStore } from "../src/config-store.ts";
 import { createDataSource } from "../src/db/data-source.ts";
 import { Session } from "../src/db/entities.ts";
 import { Logger } from "../src/logger.ts";
@@ -59,7 +60,9 @@ async function openQueue() {
   const config = makeConfig({
     queue: { pollIntervalMs: 50, heartbeatMs: 1000, staleAfterMs: 600_000, maxAttempts: 3, retryDelayMs: 0 },
   });
-  return { db, queue: new TaskQueue(db, config, new Logger(db, true)) };
+  const configs = new ConfigStore(db);
+  await configs.init(config);
+  return { db, queue: new TaskQueue(db, configs, new Logger(db, true)) };
 }
 
 const sessionOf = (task: ClaimedTask) =>

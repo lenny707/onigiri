@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
-import type { Config, PoolEntry } from "./config.ts";
+import type { PoolConfig, PoolEntry } from "./config.ts";
 
 export const TOOL_NAMES = ["spawn_agents", "web_search"] as const;
 
@@ -26,20 +26,30 @@ export function parseRole(text: string, file: string): Role {
   return { ...meta.data, prompt };
 }
 
-export function loadRoles(config: Config, dir = "roles"): Roles {
+export function loadRoles(dir = "roles"): Roles {
   const roles: Roles = new Map();
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".md")).sort()) {
     const role = parseRole(readFileSync(join(dir, file), "utf8"), file);
     if (roles.has(role.name)) throw new Error(`${file}: роль "${role.name}" уже описана`);
-    if (role.model && !config.pool.some((p) => p.model === role.model)) {
-      throw new Error(`${file}: модели "${role.model}" нет в pool`);
-    }
     roles.set(role.name, role);
   }
-  if (!roles.has(config.orchestrator.role)) throw new Error(`Нет роли оркестратора "${config.orchestrator.role}" в ${dir}/`);
   return roles;
 }
 
-export function subAgentModel(role: Role, parent: PoolEntry, config: Config): string {
-  return role.model ?? parent.subAgentModel ?? config.subAgents.defaultModel;
+const inPool = (model: string | undefined, config: PoolConfig) => config.pool.some((p) => p.model === model);
+
+export class RoleMismatchError extends Error {
+  statusCode = 400;
+}
+
+export function checkRoles(config: PoolConfig, roles: Roles): void {
+  const { role } = config.orchestrator;
+  if (!roles.has(role)) throw new RoleMismatchError(`Нет роли оркестратора "${role}" в roles/`);
+  for (const { name, model } of roles.values()) {
+    if (model && !inPool(model, config)) throw new RoleMismatchError(`Роль "${name}": модели "${model}" нет в pool`);
+  }
+}
+
+export function subAgentModel(role: Role, parent: PoolEntry, config: PoolConfig): string {
+  return (inPool(role.model, config) ? role.model : undefined) ?? parent.subAgentModel ?? config.subAgents.defaultModel;
 }

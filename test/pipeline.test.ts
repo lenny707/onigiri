@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, afterEach, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { z } from "zod";
 import { createApp, type App } from "../src/app.ts";
 import { Agent, Run, Session, Task } from "../src/db/entities.ts";
 import { FatalError, type Completion, type CompletionRequest, type ToolResult } from "../src/llm/types.ts";
@@ -28,7 +29,7 @@ async function newDatabase() {
 
 async function start(script: Script, config = makeConfig(), opts: { pool?: boolean } = {}) {
   const provider = { complete: async (req: CompletionRequest) => script(structuredClone({ ...req, signal: undefined }) as any) };
-  const app = await createApp({ config, roles: loadRoles(config), databaseUrl, providers: { mock: provider }, quiet: true });
+  const app = await createApp({ initialConfig: config, roles: loadRoles(), databaseUrl, providers: { mock: provider }, quiet: true });
   apps.push(app);
   if (opts.pool !== false) await app.pool.start();
   return app;
@@ -61,6 +62,10 @@ const finished = (app: App, id: string) =>
   }, "завершение запуска");
 const createRun = (app: App) => app.queue.createRun("задание", "orchestrator", "big");
 
+const edit = async (app: App, patch: object, baseVersion = app.configs.current.version) =>
+  app.api.inject({ method: "PUT", url: "/api/config", payload: { baseVersion, config: { ...app.configs.current.config, ...patch } } });
+const agentIds = async (app: App) => (await app.db.getRepository(Agent).find({ order: { id: "ASC" } })).map((a) => a.id);
+
 test("оркестратор встаёт на паузу, освобождает агента и продолжает с результатами", async () => {
   await newDatabase();
   let release!: () => void;
@@ -78,7 +83,7 @@ test("оркестратор встаёт на паузу, освобождае�
 
   await until(async () => (await app.db.getRepository(Task).findOneByOrFail({ id: taskId })).status === "waiting", "пауза");
   await until(async () => (await app.db.getRepository(Task).countBy({ parentId: taskId, status: "running" })) === 3, "три суб-агента в работе");
-  await until(async () => (await app.db.getRepository(Agent).findOneByOrFail({ id: "big-1" })).taskId === null, "агент оркестратора свободен");
+  await until(async () => (await app.db.getRepository(Agent).findOneByOrFail({ id: "big@v1-1" })).taskId === null, "агент оркестратора свободен");
   assert.equal((await app.db.getRepository(Session).findOneByOrFail({ taskId })).messages.length, 2);
 
   release();
@@ -128,7 +133,7 @@ test("subAgentModel вне пула отклоняется при старте",
     { name: "big", provider: "mock", model: "big", count: 1, subAgentModel: "нет-такой" },
     { name: "small", provider: "mock", model: "small", count: 1 },
   ];
-  assert.throws(() => makeConfig({ pool }), /subAgentModel "нет-такой" нет в pool/);
+  assert.throws(() => makeConfig({ pool }), (err: z.ZodError) => /subAgentModel "нет-такой" нет в pool/.test(z.prettifyError(err)));
 });
 
 test("запрос сверх лимита отклоняется, модель получает объяснение и продолжает", async () => {
@@ -236,11 +241,135 @@ test("сессия на паузе переживает перезапуск с�
   const first = await start(script);
   const { runId, taskId } = await createRun(first);
   await until(async () => (await first.db.getRepository(Task).findOneByOrFail({ id: taskId })).status === "waiting", "пауза");
+  await edit(first, { orchestrator: { role: "orchestrator", model: "big", maxSubAgents: 1, maxSpawnRounds: 1 } });
   await apps.splice(apps.indexOf(first), 1)[0]!.stop();
 
-  const second = await start(script, makeConfig({ orchestrator: { role: "orchestrator", model: "big", maxSubAgents: 1, maxSpawnRounds: 1 } }));
+  const second = await start(script);
+  assert.equal(second.configs.current.version, 2);
   assert.equal((await finished(second, runId)).output, "вывод");
   assert.equal(toolsSeen[0], toolsSeen[1]);
+});
+
+test("сессия работает по закреплённой версии конфига, новая — по изменённой", async () => {
+  await newDatabase();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const seen: [string, string | undefined, number][] = [];
+  const app = await start(async (req) => {
+    seen.push([req.agent.model, req.agent.effort, req.maxTokens]);
+    if (!isOrchestrator(req)) {
+      await gate;
+      return say("часть");
+    }
+    return results(req).length ? say("вывод") : spawn(1);
+  });
+  const old = await createRun(app);
+  await until(async () => (await app.db.getRepository(Task).findOneByOrFail({ id: old.taskId })).status === "waiting", "пауза");
+
+  const saved = await edit(app, {
+    limits: { maxTurns: 1, maxTokens: 777 },
+    pool: [{ name: "big", provider: "mock", model: "big", count: 1, effort: "high" }, { name: "small", provider: "mock", model: "small", count: 3 }],
+  });
+  assert.deepEqual(saved.json(), { version: 2 });
+  release();
+  assert.equal((await finished(app, old.runId)).status, "completed");
+  assert.equal((await finished(app, old.runId)).configVersion, 1);
+  assert.deepEqual(seen, [["big", undefined, 1000], ["small", undefined, 1000], ["big", undefined, 1000]]);
+
+  const next = await finished(app, (await createRun(app)).runId);
+  assert.equal(next.configVersion, 2);
+  assert.match(next.error!, /лимит ходов: 1/);
+  assert.deepEqual(seen[3], ["big", "high", 777]);
+});
+
+test("число повторов берётся из закреплённой версии", async () => {
+  await newDatabase();
+  const app = await start(() => say("вывод"), makeConfig(), { pool: false });
+  await createRun(app);
+  await edit(app, { queue: { ...app.configs.current.config.queue, maxAttempts: 1 } });
+  await createRun(app);
+  const outcomes = [];
+  for (const version of [1, 2]) outcomes.push(await app.queue.fail((await app.queue.claim("agent", "big", version))!, "сбой", true));
+  assert.deepEqual(outcomes, ["retry", "failed"]);
+});
+
+test("правка пула не меняет число, модели и провайдеров агентов идущей сессии", async () => {
+  await newDatabase();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const app = await start(async (req) => {
+    if (!isOrchestrator(req)) {
+      await sleep(300);
+      return say("часть");
+    }
+    if (results(req).length) return say("вывод");
+    await gate;
+    return spawn(3);
+  });
+  const { runId, taskId } = await createRun(app);
+  await until(async () => (await app.db.getRepository(Task).findOneByOrFail({ id: taskId })).status === "running", "оркестратор в работе");
+  const pool = [{ name: "big", provider: "anthropic", model: "big", count: 1 }];
+  assert.equal((await edit(app, { pool, subAgents: { defaultModel: "big" } })).statusCode, 200);
+  const both = ["big@v1-1", "big@v2-1", "small@v1-1", "small@v1-2", "small@v1-3"];
+  await until(async () => (await agentIds(app)).join() === both.join(), "у каждой версии свои агенты");
+  release();
+  await until(async () => (await app.db.getRepository(Task).countBy({ parentId: taskId, status: "running" })) === 3, "три суб-агента одновременно");
+  const tasks = await app.db.getRepository(Task).findBy({ runId });
+  assert.ok(tasks.every((t) => t.agentId === null || t.agentId.includes("@v1-")), "работают только агенты закреплённой версии");
+  assert.equal((await finished(app, runId)).status, "completed");
+  await until(async () => (await agentIds(app)).join() === "big@v2-1", "агенты старой версии остановлены");
+});
+
+test("тайминги аренды берутся из закреплённой версии", async () => {
+  await newDatabase();
+  const app = await start(() => say("вывод"), makeConfig(), { pool: false });
+  const slow = await createRun(app);
+  await edit(app, { queue: { ...app.configs.current.config.queue, heartbeatMs: 10, staleAfterMs: 30 } });
+  const fast = await createRun(app);
+  for (const version of [1, 2]) assert.ok(await app.queue.claim("agent", "big", version));
+  await app.db.query("UPDATE tasks SET heartbeat_at = now() - interval '200 milliseconds'");
+  await app.queue.reapStale();
+  const statusOf = async (id: string) => (await app.db.getRepository(Task).findOneByOrFail({ id })).status;
+  assert.deepEqual([await statusOf(slow.taskId), await statusOf(fast.taskId)], ["running", "queued"]);
+});
+
+test("API: сохранение конфига проверяет данные и не затирает чужую правку", async () => {
+  await newDatabase();
+  const app = await start(() => say("вывод"), makeConfig(), { pool: false });
+  const limits = (maxTurns: number) => ({ limits: { maxTurns, maxTokens: 1000 } });
+  assert.equal((await edit(app, limits(0))).statusCode, 400);
+  assert.equal((await edit(app, { subAgents: { defaultModel: "нет" } })).statusCode, 400);
+  assert.equal((await edit(app, { server: { host: "0.0.0.0", port: 1 } })).statusCode, 400);
+  assert.match((await edit(app, { orchestrator: { ...app.configs.current.config.orchestrator, role: "нет" } })).json().error, /Нет роли/);
+  assert.deepEqual((await edit(app, {})).json(), { version: 1 }, "без изменений новой версии нет");
+
+  const answers = await Promise.all([5, 6, 7].map((n) => edit(app, limits(n), 1)));
+  assert.deepEqual(answers.map((r) => r.statusCode).sort((a, b) => a - b), [200, 409, 409]);
+  const versions = (await app.api.inject("/api/config/versions")).json();
+  assert.deepEqual(versions.map((v: any) => [v.version, v.runs]), [[2, 0], [1, 0]]);
+  assert.equal((await app.api.inject("/api/config/versions/1")).json().config.limits.maxTurns, 10);
+  assert.equal((await app.api.inject("/api/config/versions/9")).statusCode, 404);
+  assert.equal((await app.api.inject("/api/config")).json().version, 2);
+});
+
+test("версии хранятся в базе и переживают перезапуск, начальный конфиг нужен только пустой базе", async () => {
+  await newDatabase();
+  const first = await start(() => say("вывод"), makeConfig(), { pool: false });
+  await edit(first, { limits: { maxTurns: 5, maxTokens: 1000 } });
+  await first.db.query("INSERT INTO runs (prompt) VALUES ('до обновления')");
+  await apps.splice(0)[0]!.stop();
+  const second = await start(() => say("вывод"), makeConfig({ limits: { maxTurns: 7, maxTokens: 1000 } }), { pool: false });
+  assert.deepEqual([second.configs.current.version, second.configs.current.config.limits.maxTurns], [2, 5]);
+  assert.equal((await second.db.getRepository(Run).findOneByOrFail({ prompt: "до обновления" })).configVersion, 2);
+});
+
+test("правка на одном сервере доходит до другого", async () => {
+  await newDatabase();
+  const a = await start(() => say("вывод"));
+  process.env.INSTANCE_ID = "second";
+  const b = await start(() => say("вывод")).finally(() => delete process.env.INSTANCE_ID);
+  await edit(a, { limits: { maxTurns: 5, maxTokens: 1000 } });
+  await until(async () => b.configs.current.version === 2, "версия на втором сервере");
 });
 
 test("два сервера на одной базе выполняют каждую задачу ровно один раз", async () => {

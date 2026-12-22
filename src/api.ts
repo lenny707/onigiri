@@ -3,11 +3,12 @@ import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
 import { In, Raw, type DataSource } from "typeorm";
 import { z } from "zod";
-import type { Config } from "./config.ts";
-import { Agent, Log, Run, Session, Task } from "./db/entities.ts";
-import { clean } from "./logger.ts";
+import type { ConfigStore } from "./config-store.ts";
+import { parsePoolConfig, type PoolConfig } from "./config.ts";
+import { Agent, ConfigVersion, Log, Run, Session, Task } from "./db/entities.ts";
+import { clean, errorText } from "./logger.ts";
 import type { TaskQueue } from "./queue.ts";
-import type { Roles } from "./roles.ts";
+import { checkRoles, type Roles } from "./roles.ts";
 import { ACTIVE_STATUSES } from "./transitions.ts";
 
 const Id = z.object({ id: z.uuid() });
@@ -16,6 +17,9 @@ const NewRun = z.strictObject({
   role: z.string().optional(),
   model: z.string().optional(),
 });
+const VersionId = z.object({ version: z.coerce.number().int().min(1).max(2_147_483_647) });
+const ConfigEdit = z.strictObject({ baseVersion: z.number().int().positive(), config: z.unknown() });
+const VersionsQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
 const RunsQuery = z.object({
   q: z.string().trim().max(200).default(""),
   limit: z.coerce.number().int().min(1).max(1000).default(30),
@@ -34,11 +38,13 @@ const TASK_SUMMARY = {
 
 export async function createApi(deps: {
   db: DataSource;
-  config: Config;
+  configs: ConfigStore;
   roles: Roles;
   queue: TaskQueue;
+  mock: boolean;
+  onConfigSaved: (config: PoolConfig) => Promise<void>;
 }): Promise<FastifyInstance> {
-  const { db, config, roles, queue } = deps;
+  const { db, configs, roles, queue, mock, onConfigSaved } = deps;
   const app = Fastify();
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
@@ -50,24 +56,52 @@ export async function createApi(deps: {
 
   await app.register(fastifyStatic, { root: fileURLToPath(new URL("../public", import.meta.url)) });
 
-  app.get("/api/config", async () => ({
-    mock: config.pool.some((p) => p.provider === "mock"),
-    maxSubAgents: config.orchestrator.maxSubAgents,
-    orchestrator: { role: config.orchestrator.role, model: config.orchestrator.model },
-    models: config.pool.map(({ model, provider }) => ({ model, provider })),
-    roles: [...roles.values()].map(({ name, description, tools }) => ({ name, description, tools })),
-  }));
+  app.get("/api/config", async () => {
+    const { version, config } = configs.current;
+    return {
+      version,
+      config,
+      mock: mock || config.pool.some((p) => p.provider === "mock"),
+      roles: [...roles.values()].map(({ name, description, tools }) => ({ name, description, tools })),
+    };
+  });
+
+  app.put("/api/config", async (req) => {
+    const { baseVersion, config: raw } = ConfigEdit.parse(req.body);
+    const config = parsePoolConfig(raw);
+    checkRoles(config, roles);
+    const { version } = await configs.save(config, baseVersion);
+    onConfigSaved(config).catch((err) => console.error("Проверка провайдеров:", errorText(err)));
+    return { version };
+  });
+
+  app.get("/api/config/versions", async (req) => {
+    const { limit } = VersionsQuery.parse(req.query);
+    return db
+      .createQueryBuilder(ConfigVersion, "c")
+      .select(["c.version AS version", 'c.created_at AS "createdAt"'])
+      .addSelect((q) => q.select("count(*)::int").from(Run, "r").where("r.config_version = c.version"), "runs")
+      .orderBy("c.version", "DESC")
+      .limit(limit)
+      .getRawMany();
+  });
+
+  app.get("/api/config/versions/:version", async (req, reply) => {
+    const { version } = VersionId.parse(req.params);
+    const found = await db.getRepository(ConfigVersion).findOneBy({ version });
+    return found ?? reply.code(404).send({ error: "Версия конфига не найдена" });
+  });
 
   app.get("/api/state", async () => {
     const [agents, tasks] = await Promise.all([
-      db.getRepository(Agent).find({ order: { model: "ASC", id: "ASC" } }),
+      db.getRepository(Agent).find({ order: { configVersion: "DESC", model: "ASC", id: "ASC" } }),
       db.getRepository(Task).find({
         select: TASK_SUMMARY,
         where: { status: In(ACTIVE_STATUSES) },
         order: { priority: "DESC", queuedAt: "ASC", position: "ASC" },
       }),
     ]);
-    return { now: new Date(), agents, tasks };
+    return { now: new Date(), configVersion: configs.current.version, agents, tasks };
   });
 
   app.get("/api/runs", async (req) => {
@@ -87,11 +121,12 @@ export async function createApi(deps: {
 
   app.post("/api/runs", async (req, reply) => {
     const body = NewRun.parse(req.body);
+    const { version, config } = configs.current;
     const role = body.role ?? config.orchestrator.role;
     const model = body.model ?? config.orchestrator.model;
     if (!roles.has(role)) return reply.code(400).send({ error: `Нет роли "${role}"` });
     if (!config.pool.some((p) => p.model === model)) return reply.code(400).send({ error: `Модели "${model}" нет в пуле` });
-    return reply.code(201).send(await queue.createRun(body.prompt, role, model));
+    return reply.code(201).send(await queue.createRun(body.prompt, role, model, version));
   });
 
   app.get("/api/runs/:id", async (req, reply) => {

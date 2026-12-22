@@ -1,4 +1,4 @@
-import type { Config, PoolEntry } from "./config.ts";
+import type { PoolConfig, PoolEntry } from "./config.ts";
 import { Session } from "./db/entities.ts";
 import type { Logger } from "./logger.ts";
 import { FatalError, type ContentBlock, type LlmProvider, type ToolUse } from "./llm/types.ts";
@@ -10,19 +10,19 @@ const toolUses = (content: ContentBlock[]) => content.filter((b): b is ToolUse =
 const textOf = (content: ContentBlock[]) => content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
 
 export class TaskRunner {
-  constructor(private queue: TaskQueue, private config: Config, private roles: Roles, private log: Logger) {}
+  constructor(private queue: TaskQueue, private roles: Roles, private log: Logger) {}
 
-  async run(task: ClaimedTask, agent: PoolEntry, llm: LlmProvider, signal: AbortSignal): Promise<void> {
+  async run(task: ClaimedTask, config: PoolConfig, agent: PoolEntry, llm: LlmProvider, signal: AbortSignal): Promise<void> {
     const role = this.roles.get(task.role);
     if (!role) throw new FatalError(`Роль "${task.role}" не описана в roles/`);
 
-    const session = await this.#openSession(task);
+    const session = await this.#openSession(task, config);
 
-    while (session.turns < this.config.limits.maxTurns) {
+    while (session.turns < config.limits.maxTurns) {
       signal.throwIfAborted();
       const reply = await llm.complete({
         agent,
-        maxTokens: this.config.limits.maxTokens,
+        maxTokens: config.limits.maxTokens,
         system: session.system,
         tools: session.tools,
         messages: session.messages,
@@ -53,7 +53,7 @@ export class TaskRunner {
       const calls = toolUses(reply.content);
       const { children, rejected } = planSpawn(calls, {
         roles: this.roles,
-        config: this.config,
+        config,
         role,
         agent,
         spawnRounds: session.spawnRounds,
@@ -74,17 +74,17 @@ export class TaskRunner {
       session.messages.push({ role: "user", content: collectResults(calls, [], rejected) });
       await this.queue.saveProgress(task, session, usage);
     }
-    throw new FatalError(`Превышен лимит ходов: ${this.config.limits.maxTurns}`);
+    throw new FatalError(`Превышен лимит ходов: ${config.limits.maxTurns}`);
   }
 
-  async #openSession(task: ClaimedTask): Promise<Session> {
+  async #openSession(task: ClaimedTask, config: PoolConfig): Promise<Session> {
     const saved = await this.queue.loadSession(task.id);
     if (!saved) {
       const role = this.roles.get(task.role)!;
       const session = Object.assign(new Session(), {
         taskId: task.id,
         system: role.prompt,
-        tools: buildTools(role, this.roles, this.config),
+        tools: buildTools(role, this.roles, config),
         messages: [{ role: "user", content: task.prompt }],
         pendingResults: [],
         turns: 0,
