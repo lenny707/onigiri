@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
+const root = process.argv[2] ?? fileURLToPath(new URL("../", import.meta.url));
 const sourceRoots = ["src", "test", "scripts", "public"];
 const sourceExtensions = new Set([".ts", ".js", ".css", ".html"]);
 const markdownExtensions = new Set([".md"]);

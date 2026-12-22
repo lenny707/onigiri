@@ -9,6 +9,23 @@
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/check.sh",
             "timeout": 180,
             "statusMessage": "npm run check"
+          },
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/scripts/session-journal.mjs stop",
+            "timeout": 15,
+            "statusMessage": "журнал сессии"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/scripts/session-journal.mjs start",
+            "timeout": 15
           }
         ]
       }

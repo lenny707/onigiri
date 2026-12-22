@@ -1,0 +1,183 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const fileOf = (path: string) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
+const SESSION = "0123abcd-0000-4000-8000-000000000000";
+const TAGS = "один, два, три, четыре, пять, шесть, семь, восемь, девять, десять";
+
+let root: string;
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "pipe-scripts-")));
+  execFileSync("git", ["init", "-q", "-b", "main", root]);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+function write(path: string, text: string) {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text);
+}
+
+const lint = () => spawnSync(process.execPath, [fileOf("scripts/lint-policy.mjs"), root], { encoding: "utf8" });
+
+test("линтер политики находит комментарии и документы без ссылок", () => {
+  for (const directory of ["src", "test", "scripts", "public"]) write(`${directory}/ok.ts`, 'export const url = "http://localhost";\n');
+  write("docs/README.md", "[модуль](queue/details.md) [сайт](https://example.com)");
+  write("docs/queue/details.md", "текст");
+  assert.equal(lint().status, 0);
+
+  write("src/bad.ts", ["const a = 1; /", "/ пояснение"].join(""));
+  write("docs/queue/orphan.md", "[сам на себя](orphan.md)");
+  const { status, stderr } = lint();
+  assert.equal(status, 1);
+  assert.match(stderr, /src\/bad\.ts: comments/);
+  assert.match(stderr, /docs\/queue\/orphan\.md: nested/);
+  assert.doesNotMatch(stderr, /details/);
+});
+
+const directory = () => join(root, ".claude", "sessions");
+const journals = () => readdirSync(directory());
+const journal = (command: string, input: Record<string, unknown> = {}) =>
+  spawnSync(process.execPath, [fileOf("scripts/session-journal.mjs"), command], {
+    encoding: "utf8", input: JSON.stringify({ session_id: SESSION, cwd: root, ...input }), env: { ...process.env, CLAUDE_PROJECT_DIR: root },
+  });
+const entry = (patch: { topic?: string; type?: string; tags?: string; solution?: string } = {}) => `---
+session: ${SESSION}
+date: 2026-01-02
+topic: ${patch.topic ?? "git-hooks"}
+type: [${patch.type ?? "tooling, test"}]
+tags: [${patch.tags ?? TAGS}]
+---
+
+## Задача
+Хуки.
+
+## Решение
+${patch.solution ?? "Сделаны."}
+
+## Проблемы
+Нет.
+
+## Что улучшить
+Ускорить тесты.
+`;
+function transcript(...calls: { at: string; name?: string; input?: unknown }[]) {
+  const lines = calls.map(({ at, name = "Edit", input = {} }) => JSON.stringify({ type: "assistant", timestamp: at, message: { content: [{ type: "tool_use", name, input }] } }));
+  write("transcript.jsonl", [...lines, '{"tool_use" обрыв', '{"type":"user","message":{"content":"\\"tool_use\\""}}'].join("\n"));
+  return { transcript_path: join(root, "transcript.jsonl") };
+}
+
+test("при старте создаётся один журнал сессии, агент получает его путь и контекст", () => {
+  const { stdout } = journal("start");
+  const [name] = journals();
+  assert.match(name!, /^\d{4}-\d\d-\d\d-0123abcd\.md$/);
+  assert.match(stdout, /один из череды агентов/);
+  assert.ok(stdout.includes(name!));
+  journal("start", { source: "resume" });
+  assert.deepEqual(journals(), [name]);
+  assert.equal(journal("start", { session_id: undefined }).stdout, "");
+});
+
+test("сессия в worktree пишет журнал в основную копию", () => {
+  execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"]);
+  const path = join(root, "linked");
+  execFileSync("git", ["-C", root, "worktree", "add", "-q", path]);
+  spawnSync(process.execPath, [fileOf("scripts/session-journal.mjs"), "start"], { input: JSON.stringify({ session_id: SESSION, cwd: path }), env: { ...process.env, CLAUDE_PROJECT_DIR: path } });
+  assert.equal(journals().length, 1);
+});
+
+test("разговор без работы обновления не требует, а работа требует", () => {
+  journal("start");
+  assert.equal(journal("stop").status, 0);
+  assert.equal(journal("stop", transcript({ at: "2020-01-01T00:00:00Z", name: "mcp__ccd_turn__wrap_up" })).status, 0);
+
+  const worked = transcript({ at: "2099-01-01T00:00:00Z" });
+  const { status, stderr } = journal("stop", worked);
+  assert.equal(status, 2);
+  assert.match(stderr, /после последнего обновления/);
+  assert.match(stderr, /пустые разделы: Задача, Решение, Проблемы, Что улучшить/);
+
+  const again = journal("stop", { ...worked, stop_hook_active: true });
+  assert.equal(again.status, 0);
+  assert.match(JSON.parse(again.stdout).systemMessage, /Обновите журнал/);
+});
+
+test("заполненный журнал получает тему в имени, а новая работа снова требует обновления", () => {
+  journal("start");
+  writeFileSync(join(directory(), journals()[0]!), entry());
+  const past = transcript({ at: "2020-01-01T00:00:00Z" }, { at: "2099-01-01T00:00:00Z", input: { file_path: "x-0123abcd.md" } });
+  assert.equal(journal("stop", past).stderr, "");
+  assert.deepEqual(journals(), ["2026-01-02-git-hooks-0123abcd.md"]);
+
+  const path = join(directory(), journals()[0]!);
+  utimesSync(path, new Date("2025-01-01"), new Date("2025-01-01"));
+  assert.match(journal("stop", transcript({ at: "2025-06-01T00:00:00Z" })).stderr, /после последнего обновления/);
+});
+
+test("журнал сверх лимита, без тегов, темы или типа отклоняется", () => {
+  journal("start");
+  const path = join(directory(), journals()[0]!);
+  for (const [patch, problem] of [
+    [{ solution: "слово ".repeat(2001) }, /не больше 2000/],
+    [{ tags: "один, один, два" }, /сейчас 2/],
+    [{ topic: "../../Хуки" }, /topic/],
+    [{ type: "магия" }, /type/],
+  ] as const) {
+    writeFileSync(path, entry(patch));
+    assert.match(journal("stop", transcript({ at: "2020-01-01T00:00:00Z" })).stderr, problem);
+  }
+});
+
+function fakeNpm(exitCode: number) {
+  write("bin/npm", `#!/bin/sh\npwd >> "${root}/npm-calls"\necho "$@ [$GIT_DIR]" >> "${root}/npm-calls"\nexit ${exitCode}\n`);
+  chmodSync(join(root, "bin/npm"), 0o755);
+}
+const npmCalls = () => readFileSync(join(root, "npm-calls"), "utf8");
+const withFakeNpm = (cwd: string) => ({ encoding: "utf8" as const, cwd, env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, CLAUDE_PROJECT_DIR: root } });
+
+test("Stop-хук проверяет ту копию, где работает агент, и пропускает неизменённую", () => {
+  const stop = (input: object) => spawnSync("bash", [fileOf(".claude/hooks/check.sh")], { ...withFakeNpm(root), input: JSON.stringify(input) });
+  write("src/index.ts", "");
+  assert.match(stop({ cwd: root }).stdout, /npm install/);
+
+  mkdirSync(join(root, "node_modules"));
+  fakeNpm(1);
+  assert.equal(stop({ cwd: root }).status, 2);
+  assert.match(stop({ cwd: root, stop_hook_active: true }).stdout, /всё ещё не проходит/);
+
+  const linked = join(root, ".claude", "worktrees", "feature");
+  mkdirSync(join(linked, "node_modules"), { recursive: true });
+  execFileSync("git", ["init", "-q", linked]);
+  assert.equal(stop({ cwd: linked }).status, 2);
+  assert.ok(npmCalls().includes(linked));
+});
+
+test("commit запускает типы, линтер и unit-тесты, push — полную проверку, и ошибка их останавливает", () => {
+  for (const [hook, expected] of [["pre-commit", ["typecheck", "lint", "test:unit"]], ["pre-push", ["check"]]] as const) {
+    copyFileSync(fileOf(`.githooks/${hook}`), join(root, hook));
+    rmSync(join(root, "npm-calls"), { force: true });
+    fakeNpm(0);
+    const options = withFakeNpm(root);
+    assert.equal(spawnSync(join(root, hook), { ...options, env: { ...options.env, GIT_DIR: join(root, ".git") } }).status, 0);
+    for (const name of expected) assert.ok(npmCalls().includes(`run -s ${name} []`));
+    fakeNpm(1);
+    assert.notEqual(spawnSync(join(root, hook), withFakeNpm(root)).status, 0);
+  }
+});
+
+test("удаление ветки на сервере не запускает проверку, а отправка коммитов запускает", () => {
+  copyFileSync(fileOf(".githooks/pre-push"), join(root, "pre-push"));
+  fakeNpm(1);
+  const zero = "0".repeat(40);
+  const sha = "a".repeat(40);
+  const deletion = `(delete) ${zero} refs/heads/feature/a ${sha}\n`;
+  const update = `refs/heads/feature/b ${sha} refs/heads/feature/b ${zero}\n`;
+  const push = (input: string) => spawnSync(join(root, "pre-push"), { ...withFakeNpm(root), input }).status;
+  assert.equal(push(deletion), 0);
+  assert.equal(push(update), 1);
+  assert.equal(push(deletion + update), 1);
+});
