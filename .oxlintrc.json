@@ -57,7 +57,7 @@
       "files": ["src/runner.ts"],
       "rules": {
         "no-restricted-imports": ["error", { "patterns": [{
-          "regex": "^(typeorm|pg)$|/(llm/(anthropic|claude-cli|mock)|pool|api|app)\\.ts$",
+          "regex": "^(typeorm|pg)$|/(llm/(anthropic|claude-cli|codex-cli|cli|mock)|pool|api|app)\\.ts$",
           "message": "Цикл агента пишет в базу только через TaskQueue, а к модели обращается только через LlmProvider."
         }] }]
       }
@@ -66,7 +66,7 @@
       "files": ["src/pool.ts", "src/api.ts"],
       "rules": {
         "no-restricted-imports": ["error", { "patterns": [{
-          "regex": "/(llm/(anthropic|claude-cli|mock)|app)\\.ts$",
+          "regex": "/(llm/(anthropic|claude-cli|codex-cli|cli|mock)|app)\\.ts$",
           "message": "Конкретные провайдеры подключает только app.ts; здесь используйте LlmProvider из llm/types.ts."
         }] }]
       }

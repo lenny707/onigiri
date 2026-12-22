@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { loadConfig } from "../src/config.ts";
-import { ClaudeCliProvider, cleanEnv, renderHistory } from "../src/llm/claude-cli.ts";
+import { ClaudeCliProvider, cleanEnv } from "../src/llm/claude-cli.ts";
+import { renderHistory } from "../src/llm/cli.ts";
 import { FatalError, type CompletionRequest } from "../src/llm/types.ts";
 import { loadRoles } from "../src/roles.ts";
 import { buildTools } from "../src/tools.ts";
 
-/** Подменный claude печатает заданный ответ и записывает, с чем его вызвали. */
 function fake(body: string) {
   const bin = join(mkdtempSync(join(tmpdir(), "fake-claude-")), "claude");
   writeFileSync(bin, `#!${process.execPath}\nconst args = process.argv.slice(2);\nconst input = require("fs").readFileSync(0, "utf8");\n${body}`);

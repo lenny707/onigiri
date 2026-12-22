@@ -9,11 +9,9 @@ import { buildTools, collectResults, planSpawn } from "./tools.ts";
 const toolUses = (content: ContentBlock[]) => content.filter((b): b is ToolUse => b.type === "tool_use");
 const textOf = (content: ContentBlock[]) => content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
 
-/** Цикл агента. Один и тот же для оркестратора и суб-агентов: разницу задаёт роль. */
 export class TaskRunner {
   constructor(private queue: TaskQueue, private config: Config, private roles: Roles, private log: Logger) {}
 
-  /** Выполняет задачу до результата или до паузы. */
   async run(task: ClaimedTask, agent: PoolEntry, llm: LlmProvider, signal: AbortSignal): Promise<void> {
     const role = this.roles.get(task.role);
     if (!role) throw new FatalError(`Роль "${task.role}" не описана в roles/`);
@@ -34,7 +32,6 @@ export class TaskRunner {
       session.turns++;
       await this.log.info("llm.turn", `Ход ${session.turns}: ${reply.stopReason}, токены ${usage.inputTokens} → ${usage.outputTokens}`, ctx(task));
 
-      // Обрезанный или отклонённый ответ может содержать неполный вызов инструмента — его не выполняем.
       if (!["end_turn", "stop_sequence", "tool_use", "pause_turn"].includes(reply.stopReason ?? "")) {
         const details = reply.stopDetails ? ` (${reply.stopDetails})` : "";
         throw new FatalError(`Модель остановилась раньше времени: ${reply.stopReason}${details}`);
@@ -58,6 +55,7 @@ export class TaskRunner {
         roles: this.roles,
         config: this.config,
         role,
+        agent,
         spawnRounds: session.spawnRounds,
       });
       for (const r of rejected) await this.log.warn("tool.rejected", r.content as string, ctx(task));
@@ -99,7 +97,6 @@ export class TaskRunner {
     const last = saved.messages.at(-1)!;
     const calls = last.role === "assistant" ? toolUses(last.content as ContentBlock[]) : [];
     if (calls.length > 0) {
-      // Возобновление после паузы: результаты суб-агентов читаем из базы.
       const children = await this.queue.subTasks(task.id, calls.map((c) => c.id));
       saved.messages.push({ role: "user", content: collectResults(calls, children, saved.pendingResults) });
       saved.pendingResults = [];

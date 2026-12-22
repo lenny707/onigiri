@@ -1,0 +1,40 @@
+# Design notes
+
+Reasons behind behavior that is not obvious from the code. Invariants are listed in [CLAUDE.md](../CLAUDE.md).
+
+## Queue
+
+- Task status changes only in `move()`, which leaves rows that are not in the expected source status untouched. Claiming uses `FOR UPDATE SKIP LOCKED`. Every other transition, except `release`, locks the `runs` row first, so transitions within a run are strictly ordered: the last sub-agent to finish always wakes the orchestrator, and cancellation cannot race with creating new tasks.
+- Each claim gets a new `lockToken`, so an agent that lost its task cannot write to it. A failed heartbeat tells the agent to stop.
+- Server shutdown returns tasks to the queue without spending an attempt.
+- `NOTIFY` reaches listeners only after commit. `LISTEN` needs a permanent connection, so it lives outside the TypeORM pool. The polling timeout covers missed notifications and picks up delayed retries.
+- An error that reaches the slot loop is a database failure. If the task still belongs to the agent, `reapStale` returns it.
+
+## Sessions
+
+- The prompt and tools are a snapshot taken at the start: editing a role or the configuration must not change a running dialog, because the API verifies that history is unchanged.
+- Session columns use `json`, not `jsonb`, because `jsonb` reorders object keys.
+- `pendingResults` holds answers to calls rejected before a pause; the model receives them together with the sub-agent results.
+- A truncated or refused reply may contain an incomplete tool call, so it is never executed.
+- Web search uses `allowed_callers: ["direct"]`: otherwise a code execution container would have to be stored in the session.
+
+## Providers
+
+- The internal dialog format is the Messages API format; other providers convert it themselves.
+- `claude -p` cannot receive a custom tool without MCP, so the decision to start sub-agents is returned as structured output. It runs in an empty directory without personal settings, hooks, `CLAUDE.md`, or MCP, and without inherited `ANTHROPIC_*` and `CLAUDE*` variables, because the server may itself have been started from Claude Code or with an API key.
+- The official installer puts `claude` in `~/.local/bin`, which may be missing from the server's `PATH`.
+- For `claude-cli`, only service failures are retried: sign-in and subscription limits do not fix themselves quickly. For `anthropic`, 408, 409, 429, 5xx, and connection failures are retried; other 4xx errors are not.
+- An empty `ANTHROPIC_API_KEY` from `.env` is removed so that it does not override `ant auth login`. The SDK has no error class for missing credentials, so they are recognized by message.
+- `fallbacks` and `limits.maxTokens` apply only to `anthropic`. `fallbacks` lets another model take a request declined by the classifier.
+
+## Logs and interface
+
+- A failure to write a log entry must not stop work. Null bytes are stripped because the Postgres `text` type rejects them.
+- List endpoints omit prompts and results, which are large and needed only in the task card.
+- History search uses the `und-x-icu` collation: the databases created by `db:local` have the `C` locale, where `ILIKE` ignores case only for Latin letters.
+- All text enters the page through text nodes, so model replies cannot become markup.
+
+## Tests
+
+- `test/invariants.test.ts` runs random queue operations and checks the invariants after each one. A database trigger catches transitions outside `TRANSITIONS`, whatever code makes them. The sequence depends only on the seed; delays are disabled and the timeout is long, so the clock does not affect it.
+- Session fixtures deliberately use non-alphabetical key order to detect a switch to `jsonb`.

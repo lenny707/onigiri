@@ -8,11 +8,6 @@ import { LeaseLostError, TaskQueue, type ClaimedTask, type NewSubTask } from "..
 import { TRANSITIONS } from "../src/transitions.ts";
 import { makeConfig, startPostgres } from "./support.ts";
 
-/**
- * Случайные последовательности операций очереди; после каждой проверяются
- * правила, которые верны всегда. Выбор операций зависит только от seed.
- * Повторить один прогон: SEED=17 npx tsx --test test/invariants.test.ts
- */
 const SEEDS = process.env.SEED ? [Number(process.env.SEED)] : Array.from({ length: 20 }, (_, i) => i + 1);
 const STEPS = 60;
 const USAGE = { inputTokens: 1, outputTokens: 1 };
@@ -23,7 +18,6 @@ before(async () => {
 });
 after(() => pg.stop());
 
-/** Каждый запрос возвращает строки-нарушения. */
 const INVARIANTS: Record<string, string> = {
   "waiting только при незаконченных суб-задачах": `
     SELECT t.id FROM tasks t WHERE t.status = 'waiting' AND NOT EXISTS (
@@ -45,7 +39,6 @@ async function checkInvariants(db: DataSource, where: string) {
   }
 }
 
-/** Триггер ловит переход мимо таблицы TRANSITIONS, каким бы кодом он ни был сделан. */
 async function forbidUnknownTransitions(db: DataSource) {
   const allowed = Object.values(TRANSITIONS).flatMap(({ from, to }) => from.map((f) => `'${f}>${to}'`));
   await db.query(`
@@ -63,7 +56,6 @@ async function forbidUnknownTransitions(db: DataSource) {
 async function openQueue() {
   const db = await createDataSource(await pg.createDatabase()).initialize();
   await forbidUnknownTransitions(db);
-  // Без задержек и с большим таймаутом: ход теста не зависит от часов, агент «гибнет» только по команде.
   const config = makeConfig({
     queue: { pollIntervalMs: 50, heartbeatMs: 1000, staleAfterMs: 600_000, maxAttempts: 3, retryDelayMs: 0 },
   });
@@ -80,7 +72,6 @@ const subTasks = (count: number): NewSubTask[] =>
     role: "analyst", model: "small", title: `часть ${position}`, prompt: "задача", toolUseId: "call", position,
   }));
 
-/** mulberry32 */
 function random(seed: number) {
   let a = seed;
   const next = () => {
@@ -108,7 +99,6 @@ async function simulate(seed: number, seen: Set<string>) {
   const rnd = random(seed);
   const { db, queue } = await openQueue();
   const runs: string[] = [];
-  /** Захваты, которые ещё в силе, и те, что уже потеряны. */
   let held: ClaimedTask[] = [];
   const lost: ClaimedTask[] = [];
   const trace: string[] = [];
@@ -171,7 +161,6 @@ async function simulate(seed: number, seen: Set<string>) {
       await checkInvariants(db, `seed ${seed}, шаг ${step}`);
     }
 
-    // Живучесть: если агенты просто работают дальше, все запуски доходят до конца.
     trace.push("drain");
     for (const task of held) await queue.complete(task, "готово", sessionOf(task), USAGE);
     for (;;) {

@@ -1,10 +1,11 @@
 import { fileURLToPath } from "node:url";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
-import { In, type DataSource } from "typeorm";
+import { In, Raw, type DataSource } from "typeorm";
 import { z } from "zod";
 import type { Config } from "./config.ts";
 import { Agent, Log, Run, Session, Task } from "./db/entities.ts";
+import { clean } from "./logger.ts";
 import type { TaskQueue } from "./queue.ts";
 import type { Roles } from "./roles.ts";
 import { ACTIVE_STATUSES } from "./transitions.ts";
@@ -15,13 +16,16 @@ const NewRun = z.strictObject({
   role: z.string().optional(),
   model: z.string().optional(),
 });
+const RunsQuery = z.object({
+  q: z.string().trim().max(200).default(""),
+  limit: z.coerce.number().int().min(1).max(1000).default(30),
+});
 const LogsQuery = z.object({
   runId: z.uuid().optional(),
   taskId: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(1000).default(200),
 });
 
-/** Списки не возвращают тексты поручений и результатов: они большие и нужны только в карточке. */
 const TASK_SUMMARY = {
   id: true, runId: true, parentId: true, role: true, model: true, title: true, status: true, error: true,
   attempts: true, agentId: true, position: true, inputTokens: true, outputTokens: true,
@@ -50,26 +54,35 @@ export async function createApi(deps: {
     mock: config.pool.some((p) => p.provider === "mock"),
     maxSubAgents: config.orchestrator.maxSubAgents,
     orchestrator: { role: config.orchestrator.role, model: config.orchestrator.model },
-    models: config.pool.map((p) => p.model),
+    models: config.pool.map(({ model, provider }) => ({ model, provider })),
     roles: [...roles.values()].map(({ name, description, tools }) => ({ name, description, tools })),
   }));
 
-  /** Всё для главного экрана: пул, живая очередь, последние запуски. */
   app.get("/api/state", async () => {
-    const [agents, tasks, runs] = await Promise.all([
+    const [agents, tasks] = await Promise.all([
       db.getRepository(Agent).find({ order: { model: "ASC", id: "ASC" } }),
       db.getRepository(Task).find({
         select: TASK_SUMMARY,
         where: { status: In(ACTIVE_STATUSES) },
         order: { priority: "DESC", queuedAt: "ASC", position: "ASC" },
       }),
-      db.getRepository(Run).find({
-        select: { id: true, prompt: true, status: true, createdAt: true, finishedAt: true },
-        order: { createdAt: "DESC" },
-        take: 50,
-      }),
     ]);
-    return { now: new Date(), agents, tasks, runs: runs.map((r) => ({ ...r, prompt: r.prompt.slice(0, 200) })) };
+    return { now: new Date(), agents, tasks };
+  });
+
+  app.get("/api/runs", async (req) => {
+    const { q, limit } = RunsQuery.parse(req.query);
+    const pattern = clean(q).replace(/[\\%_]/g, "\\$&");
+    const runs = await db.getRepository(Run).find({
+      select: { id: true, prompt: true, status: true, createdAt: true, finishedAt: true },
+      where: pattern ? { prompt: Raw((column) => `${column} COLLATE "und-x-icu" ILIKE :pattern`, { pattern: `%${pattern}%` }) } : {},
+      order: { createdAt: "DESC", id: "DESC" },
+      take: limit + 1,
+    });
+    return {
+      runs: runs.slice(0, limit).map((r) => ({ ...r, prompt: r.prompt.slice(0, 200) })),
+      hasMore: runs.length > limit,
+    };
   });
 
   app.post("/api/runs", async (req, reply) => {

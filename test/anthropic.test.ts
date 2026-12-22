@@ -5,7 +5,6 @@ import { after, before, test } from "node:test";
 import { AnthropicProvider } from "../src/llm/anthropic.ts";
 import { FatalError, type CompletionRequest } from "../src/llm/types.ts";
 
-/** Локальный сервер вместо API: проверяет форму запроса и разбор потока. */
 let status = 200;
 let received: { body: any; beta: string | undefined };
 const events = [

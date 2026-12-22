@@ -2,14 +2,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
-import type { Config } from "./config.ts";
+import type { Config, PoolEntry } from "./config.ts";
 
 export const TOOL_NAMES = ["spawn_agents", "web_search"] as const;
 
 const FrontmatterSchema = z.strictObject({
   name: z.string().regex(/^[\w-]+$/),
   description: z.string().min(1),
-  /** Модель по умолчанию для этой роли. */
   model: z.string().optional(),
   tools: z.array(z.enum(TOOL_NAMES)).default([]),
 });
@@ -41,7 +40,6 @@ export function loadRoles(config: Config, dir = "roles"): Roles {
   return roles;
 }
 
-export function defaultModel(role: Role, config: Config): string {
-  if (role.model) return role.model;
-  return role.name === config.orchestrator.role ? config.orchestrator.model : config.subAgents.defaultModel;
+export function subAgentModel(role: Role, parent: PoolEntry, config: Config): string {
+  return role.model ?? parent.subAgentModel ?? config.subAgents.defaultModel;
 }

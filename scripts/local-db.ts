@@ -1,4 +1,3 @@
-/** Postgres без Docker: бинарники из npm-пакета embedded-postgres, данные в .pgdata. */
 import { existsSync } from "node:fs";
 import EmbeddedPostgres from "embedded-postgres";
 

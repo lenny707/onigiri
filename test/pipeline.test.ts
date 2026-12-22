@@ -38,7 +38,6 @@ const reply = (stopReason: string, content: any[]): Completion => ({ stopReason,
 const say = (text: string) => reply("end_turn", [{ type: "text", text, citations: null }]);
 const spawn = (n: number, id: string = randomUUID()) =>
   reply("tool_use", [
-    // Порядок ключей намеренно не алфавитный: jsonb его бы изменил.
     { type: "thinking", thinking: "", signature: "sig" },
     { type: "tool_use", id, name: "spawn_agents", input: { agents: Array.from({ length: n }, (_, i) => ({ title: `часть ${i}`, role: "analyst", task: `задача ${i}` })) } },
   ]);
@@ -103,6 +102,33 @@ test("один агент на всё: пауза не даёт взаимной
   });
   const app = await start((req) => (!isOrchestrator(req) ? say("часть") : results(req).length ? say("вывод") : spawn(3)), config);
   assert.equal((await finished(app, (await createRun(app)).runId)).status, "completed");
+});
+
+test("суб-агенты получают модель, заданную для выбранной модели оркестратора", async () => {
+  await newDatabase();
+  const config = makeConfig({
+    pool: [
+      { name: "big", provider: "mock", model: "big", count: 1 },
+      { name: "small", provider: "mock", model: "small", count: 1 },
+      { name: "other-big", provider: "mock", model: "other-big", count: 1, subAgentModel: "other-small" },
+      { name: "other-small", provider: "mock", model: "other-small", count: 1 },
+    ],
+  });
+  const app = await start((req) => (!isOrchestrator(req) ? say("часть") : results(req).length ? say("вывод") : spawn(1)), config);
+  for (const [model, expected] of [["big", "small"], ["other-big", "other-small"]] as const) {
+    const { runId } = await app.queue.createRun("задание", "orchestrator", model);
+    assert.equal((await finished(app, runId)).status, "completed");
+    const tasks = await app.db.getRepository(Task).findBy({ runId });
+    assert.deepEqual(tasks.map((t) => t.model).sort(), [model, expected].sort());
+  }
+});
+
+test("subAgentModel вне пула отклоняется при старте", () => {
+  const pool = [
+    { name: "big", provider: "mock", model: "big", count: 1, subAgentModel: "нет-такой" },
+    { name: "small", provider: "mock", model: "small", count: 1 },
+  ];
+  assert.throws(() => makeConfig({ pool }), /subAgentModel "нет-такой" нет в pool/);
 });
 
 test("запрос сверх лимита отклоняется, модель получает объяснение и продолжает", async () => {
@@ -234,7 +260,6 @@ test("два сервера на одной базе выполняют кажд
   assert.equal(tasks.length, 48);
   for (const t of tasks) done.set(t.status, (done.get(t.status) ?? 0) + 1);
   assert.deepEqual([...done], [["completed", 48]]);
-  // Один ход у суб-агента и два у оркестратора — лишних исполнений не было.
   assert.equal(tasks.reduce((sum, t) => sum + t.outputTokens, 0), 12 * (2 + 3) * 5);
 });
 
@@ -256,6 +281,24 @@ test("API: проверка ввода, создание и чтение зап�
   assert.ok((await api.inject(`/api/logs?runId=${runId}`)).json().length >= 3);
   assert.equal((await api.inject("/api/state")).json().agents.length, 4);
   assert.equal((await api.inject("/")).statusCode, 200);
+});
+
+test("API: история запусков отдаётся от новых к старым, с лимитом и поиском", async () => {
+  await newDatabase();
+  const { api, queue } = await start(() => say("вывод"), makeConfig(), { pool: false });
+  for (const prompt of ["Первое задание", "скидка 100%", "третье_задание"]) await queue.createRun(prompt, "orchestrator", "big");
+  const list = async (query: Record<string, string> = {}) => {
+    const { runs, hasMore } = (await api.inject({ url: "/api/runs", query })).json();
+    return [runs.map((r: Run) => r.prompt), hasMore];
+  };
+  assert.deepEqual(await list(), [["третье_задание", "скидка 100%", "Первое задание"], false]);
+  assert.deepEqual(await list({ limit: "2" }), [["третье_задание", "скидка 100%"], true]);
+  assert.deepEqual(await list({ limit: "3" }), [["третье_задание", "скидка 100%", "Первое задание"], false]);
+  assert.deepEqual(await list({ q: "ПЕРВОЕ" }), [["Первое задание"], false]);
+  assert.deepEqual(await list({ q: "%" }), [["скидка 100%"], false]);
+  assert.deepEqual(await list({ q: "_" }), [["третье_задание"], false]);
+  assert.deepEqual(await list({ q: "\\" }), [[], false]);
+  assert.equal((await api.inject("/api/runs?limit=0")).statusCode, 400);
 });
 
 test("миграции соответствуют сущностям", async () => {

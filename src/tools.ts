@@ -1,9 +1,9 @@
 import { z } from "zod";
-import type { Config } from "./config.ts";
+import type { Config, PoolEntry } from "./config.ts";
 import type { Task } from "./db/entities.ts";
 import type { ToolDef, ToolResult, ToolUse } from "./llm/types.ts";
 import type { NewSubTask } from "./queue.ts";
-import { defaultModel, type Role, type Roles } from "./roles.ts";
+import { subAgentModel, type Role, type Roles } from "./roles.ts";
 
 const SpawnInput = z.object({
   agents: z
@@ -18,13 +18,11 @@ const SpawnInput = z.object({
     .min(1),
 });
 
-/** Роли, доступные суб-агентам: те, что сами не запускают агентов. */
 const subRoles = (roles: Roles) => [...roles.values()].filter((r) => !r.tools.includes("spawn_agents"));
 
 export function buildTools(role: Role, roles: Roles, config: Config): ToolDef[] {
   return role.tools.map((name): ToolDef => {
     if (name === "web_search") {
-      // direct: поиск без контейнера выполнения кода, который пришлось бы хранить в сессии.
       return { type: "web_search_20260318", name: "web_search", max_uses: 8, allowed_callers: ["direct"] };
     }
     const available = subRoles(roles);
@@ -67,12 +65,11 @@ export function buildTools(role: Role, roles: Roles, config: Config): ToolDef[] 
   });
 }
 
-/** Делит вызовы модели на суб-задачи и отказы, которые модель увидит как ошибки инструмента. */
 export function planSpawn(
   calls: ToolUse[],
-  opts: { roles: Roles; config: Config; role: Role; spawnRounds: number },
+  opts: { roles: Roles; config: Config; role: Role; agent: PoolEntry; spawnRounds: number },
 ): { children: NewSubTask[]; rejected: ToolResult[] } {
-  const { roles, config, role, spawnRounds } = opts;
+  const { roles, config, role, agent, spawnRounds } = opts;
   const { maxSubAgents, maxSpawnRounds } = config.orchestrator;
   const allowed = new Set(subRoles(roles).map((r) => r.name));
   const children: NewSubTask[] = [];
@@ -113,7 +110,7 @@ export function planSpawn(
     agents.forEach((a, position) =>
       children.push({
         role: a.role,
-        model: a.model ?? defaultModel(roles.get(a.role)!, config),
+        model: a.model ?? subAgentModel(roles.get(a.role)!, agent, config),
         title: a.title.slice(0, 120),
         prompt: a.task,
         toolUseId: call.id,
@@ -124,7 +121,6 @@ export function planSpawn(
   return { children, rejected };
 }
 
-/** Собирает ответы на все вызовы последнего хода в порядке самих вызовов. */
 export function collectResults(calls: ToolUse[], children: Task[], pending: ToolResult[]): ToolResult[] {
   return calls.map((call) => {
     const rejected = pending.find((r) => r.tool_use_id === call.id);

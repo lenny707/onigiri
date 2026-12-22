@@ -6,7 +6,6 @@ import { join } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import { parseConfig, type Config } from "../src/config.ts";
 
-/** Временный Postgres на свободном порту. Каждый тест берёт себе отдельную базу. */
 export async function startPostgres() {
   const dir = mkdtempSync(join(tmpdir(), "pipe-test-"));
   const port = await new Promise<number>((resolve) => {
