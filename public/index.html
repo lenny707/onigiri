@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Пул агентов</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <h1>Пул агентов</h1>
+    <span id="mock" class="mock" hidden>mock: ответы — заглушки</span>
+    <span id="offline" class="offline" role="status" hidden>Нет связи с сервером, данные устарели</span>
+    <dl id="counts" class="counts"></dl>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <form id="new-run">
+        <label for="prompt">Задание для оркестратора</label>
+        <textarea id="prompt" rows="5" required placeholder="Например: сравни три способа хранить очередь задач и выбери один"></textarea>
+        <div class="form-row">
+          <select id="model" aria-label="Модель оркестратора"></select>
+          <button class="primary">Запустить</button>
+        </div>
+        <p id="form-error" class="error-text" role="alert" hidden></p>
+      </form>
+      <h2>Запуски</h2>
+      <div id="runs"></div>
+    </aside>
+
+    <main>
+      <section>
+        <h2>Пул</h2>
+        <div id="pool"></div>
+      </section>
+      <section id="work"></section>
+      <section>
+        <div class="section-head">
+          <h2 id="logs-title">Логи операций</h2>
+          <label class="check"><input type="checkbox" id="problems"> Только проблемы</label>
+        </div>
+        <div id="logs" class="logs" tabindex="0" aria-labelledby="logs-title" role="region"></div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="task" aria-labelledby="task-title"></dialog>
+</body>
+</html>

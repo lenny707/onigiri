@@ -1,0 +1,75 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "import", "unicorn", "oxc"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "import/no-cycle": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/no-misused-spread": "off",
+    "typescript/no-floating-promises": [
+      "error",
+      { "allowForKnownSafeCalls": [{ "from": "package", "name": "test", "package": "node:test" }] }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["test/**"],
+      "rules": { "typescript/no-misused-promises": "off", "typescript/no-base-to-string": "off", "typescript/restrict-template-expressions": "off" }
+    },
+    {
+      "files": ["src/transitions.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [{
+          "regex": ".*",
+          "message": "transitions.ts — чистое ядро без зависимостей. Код с I/O оставьте в queue.ts."
+        }] }]
+      }
+    },
+    {
+      "files": ["src/tools.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [{
+          "regex": "^(typeorm|pg|node:fs.*|node:child_process)$|/(db/.*|queue|runner|pool|api|app)\\.ts$",
+          "allowTypeImports": true,
+          "message": "tools.ts — политики без I/O: данные приходят аргументами, запись делает TaskQueue. Разрешён только import type."
+        }] }]
+      }
+    },
+    {
+      "files": ["src/llm/**"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [{
+          "regex": "^(typeorm|pg)$|/(db/.*|queue|runner|pool|api|app|tools)\\.ts$",
+          "message": "Провайдер модели не знает об очереди и базе: всё нужное передайте через CompletionRequest в llm/types.ts."
+        }] }]
+      }
+    },
+    {
+      "files": ["src/queue.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [{
+          "regex": "/(llm/.*|runner|pool|api|app|tools|roles)\\.ts$",
+          "message": "Очередь не знает о моделях и ролях. Решения принимает runner.ts и передаёт сюда готовые данные."
+        }] }]
+      }
+    },
+    {
+      "files": ["src/runner.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [{
+          "regex": "^(typeorm|pg)$|/(llm/(anthropic|claude-cli|mock)|pool|api|app)\\.ts$",
+          "message": "Цикл агента пишет в базу только через TaskQueue, а к модели обращается только через LlmProvider."
+        }] }]
+      }
+    },
+    {
+      "files": ["src/pool.ts", "src/api.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [{
+          "regex": "/(llm/(anthropic|claude-cli|mock)|app)\\.ts$",
+          "message": "Конкретные провайдеры подключает только app.ts; здесь используйте LlmProvider из llm/types.ts."
+        }] }]
+      }
+    }
+  ]
+}

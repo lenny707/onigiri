@@ -1,0 +1,22 @@
+{
+  "server": { "host": "127.0.0.1", "port": 3000 },
+  "orchestrator": {
+    "role": "orchestrator",
+    "model": "claude-opus-5-6",
+    "maxSubAgents": 3,
+    "maxSpawnRounds": 3
+  },
+  "subAgents": { "defaultModel": "claude-sonnet-5-6" },
+  "pool": [
+    { "name": "opus", "provider": "claude-cli", "model": "claude-opus-5-6", "count": 1, "effort": "medium" },
+    { "name": "sonnet", "provider": "claude-cli", "model": "claude-sonnet-5-6", "count": 3, "effort": "medium" }
+  ],
+  "queue": {
+    "pollIntervalMs": 1000,
+    "heartbeatMs": 3000,
+    "staleAfterMs": 30000,
+    "maxAttempts": 3,
+    "retryDelayMs": 3000
+  },
+  "limits": { "maxTurns": 20, "maxTokens": 64000 }
+}
