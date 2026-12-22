@@ -38,14 +38,14 @@ const PoolConfigSchema = z
   .superRefine((c, ctx) => {
     const models = c.pool.map((p) => p.model);
     const fail = (message: string) => ctx.addIssue({ code: "custom", message });
-    if (new Set(models).size !== models.length) fail("pool: каждая модель должна встречаться один раз");
-    if (new Set(c.pool.map((p) => p.name)).size !== c.pool.length) fail("pool: имена должны быть уникальны");
-    if (!models.includes(c.orchestrator.model)) fail(`orchestrator.model "${c.orchestrator.model}" нет в pool`);
-    if (!models.includes(c.subAgents.defaultModel)) fail(`subAgents.defaultModel "${c.subAgents.defaultModel}" нет в pool`);
+    if (new Set(models).size !== models.length) fail("pool: each model must appear only once");
+    if (new Set(c.pool.map((p) => p.name)).size !== c.pool.length) fail("pool: names must be unique");
+    if (!models.includes(c.orchestrator.model)) fail(`orchestrator.model "${c.orchestrator.model}" is not in pool`);
+    if (!models.includes(c.subAgents.defaultModel)) fail(`subAgents.defaultModel "${c.subAgents.defaultModel}" is not in pool`);
     for (const { name, subAgentModel } of c.pool) {
-      if (subAgentModel && !models.includes(subAgentModel)) fail(`pool "${name}": subAgentModel "${subAgentModel}" нет в pool`);
+      if (subAgentModel && !models.includes(subAgentModel)) fail(`pool "${name}": subAgentModel "${subAgentModel}" is not in pool`);
     }
-    if (c.queue.staleAfterMs < c.queue.heartbeatMs * 3) fail("queue.staleAfterMs должен быть хотя бы втрое больше heartbeatMs");
+    if (c.queue.staleAfterMs < c.queue.heartbeatMs * 3) fail("queue.staleAfterMs must be at least three times heartbeatMs");
   });
 
 export type PoolConfig = z.infer<typeof PoolConfigSchema>;

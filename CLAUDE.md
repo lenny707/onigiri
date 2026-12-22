@@ -1,77 +1,78 @@
-# Пул агентов
+# Agent pool
 
-Инструмент, а не бизнес-приложение: оркестратор и суб-агенты работают через очередь в Postgres. Главная ценность — корректность при сбоях и параллельной работе. Устройство, схемы и настройки описаны в [README.md](README.md).
+A tool, not a business application: an orchestrator and sub-agents work through a queue in Postgres. The main value is correctness under failures and concurrency. The design, diagrams and settings are described in [README.md](README.md).
 
-## Ты один из череды агентов
+## You are one in a line of agents
 
-До тебя над проектом работали другие агенты, после тебя придут следующие. Каждая сессия ведёт журнал в `.claude/sessions/`: путь к нему и формат сообщает хук при старте, а Stop-хук не даёт закончить работу с устаревшим журналом. Обновляй его перед последним сообщением.
+Other agents worked on this project before you, and others will come after you. Every session keeps a journal in `.claude/sessions/`: a hook gives its path and format at startup, and the Stop hook does not let you finish with an outdated journal. Update it before your last message.
 
-Если пришлось разбираться в базовой вещи (архитектура, запуск, тесты), запиши в «Что улучшить», чего не хватило: документа, скрипта, теста, инструмента. Перед незнакомой задачей поищи прошлый опыт: `grep -il "<тег>" .claude/sessions/*.md` в основной копии.
+If you had to figure out something basic (architecture, startup, tests), write down in "What to improve" what was missing: a document, a script, a test, a tool. Before an unfamiliar task, look for past experience: `grep -il "<tag>" .claude/sessions/*.md` in the main checkout.
 
-## Команды
+## Commands
 
-- `npm run check` — типы, линтер, все тесты и покрытие не ниже 90%. Должно проходить перед завершением работы; это же запускают Stop-хук, `git push` и CI. Нужен запущенный Postgres, тот же, что для разработки.
-- `npm run lint`, `npm run typecheck`, `npm run test:unit`, `npm run test:integration`, `npx tsx --test test/pipeline.test.ts` — по отдельности. `git commit` запускает первые три.
-- `npm run start:mock` — запуск без модели (нужен Postgres: `npm run db` или `npm run db:local`).
-- `npm run dev`, `npm run dev:mock` — то же с перезапуском при изменении кода, ролей и `.env`.
-- `npm run wt:new -- <slug>`, `npm run wt:rm -- <slug>` — создать и удалить worktree фичи вместе с его базой.
+- `npm run check` — types, linter, all tests and at least 90% coverage. It must pass before you finish; the Stop hook, `git push` and CI run the same command. It needs a running Postgres, the same one as for development.
+- `npm run lint`, `npm run typecheck`, `npm run test:unit`, `npm run test:integration`, `npx tsx --test test/pipeline.test.ts` — separately. `git commit` runs the first three.
+- `npm run start:mock` — start without a model (needs Postgres: `npm run db` or `npm run db:local`).
+- `npm run dev`, `npm run dev:mock` — the same with a restart when code, roles or `.env` change.
+- `npm run wt:new -- <slug>`, `npm run wt:rm -- <slug>` — create and remove a feature worktree together with its database.
 
-## Работа над фичей
+## Working on a feature
 
-Каждый запрос на новую фичу выполняется в своём worktree и своей ветке. Вопросы, ревью и правки уже начатой фичи нового worktree не требуют.
+Every request for a new feature is done in its own worktree and its own branch. Questions, reviews and edits to a feature already in progress do not need a new worktree.
 
-Шаблон ветки: `feature/<slug>`, где `<slug>` — 2–4 английских слова через дефис, например `feature/run-search`. Его проверяет `wt:new`.
+Branch template: `feature/<slug>`, where `<slug>` is 2–4 English words joined by hyphens, for example `feature/run-search`. `wt:new` checks it.
 
-1. **Создать.** Из основной копии на `main`: `git pull --ff-only`, затем `npm run wt:new -- <slug>`. Команда создаёт `.claude/worktrees/<slug>` от `main`, ставит зависимости, создаёт временную базу с миграциями и тестовыми данными и печатает адрес. Если она предупредила о незакоммиченных изменениях, а фича на них опирается, остановитесь и спросите пользователя.
-2. **Работать только в worktree.** Перейдите в него (`EnterWorktree` с `path`, если инструмент есть). Сервер: `npm run start:mock` в фоне из папки worktree, порт берётся из его `.env`.
-3. **Проверить и закоммитить.** `npm run check` в worktree проходит, изменения закоммичены в ветку фичи.
-4. **Показать доказательство** в сессии:
-   - интерфейс — скриншот изменённого экрана с запущенного worktree, приложенный файлом (`SendUserFile`, если есть); как снять — в [docs/README.md](docs/README.md#feature-worktrees);
-   - остальное — вывод, который показывает новое поведение: тест, ответ API, лог или запрос к базе. Одного «проверки прошли» мало.
-5. **Открыть PR.** `git push -u origin feature/<slug>` (полную проверку запустит хук), затем `gh pr create --base main` с описанием: задача, решение, как проверено. Без секретов и личных данных. Дождаться CI: `gh pr checks <номер> --watch`. Упавшую проверку исправить в том же worktree.
-6. **Спросить подтверждение** на слияние, дав ссылку на PR, доказательство и состояние CI. Без явного «да» не сливать. После замечаний или новых коммитов — снова шаги 3–6: прежнее «да» на них не распространяется.
-7. **Слить.** `gh pr merge <номер> --merge --match-head-commit <sha одобренного коммита>`, только при зелёном CI. Не используйте `--admin`, `--squash`, `--delete-branch` и force-push. При конфликте влейте `origin/main` в ветку фичи и вернитесь к шагу 3.
-8. **Убрать.** Только после слияния: остановить свой сервер, вернуться в основную копию (`ExitWorktree` с `keep`), выполнить `git pull --ff-only`, `npm run wt:rm -- <slug>` и `git push origin --delete feature/<slug>`. `--force` удаляет незакоммиченные изменения, поэтому только по прямой просьбе пользователя.
+1. **Create.** From the main checkout on `main`: `git pull --ff-only`, then `npm run wt:new -- <slug>`. The command creates `.claude/worktrees/<slug>` from `main`, installs dependencies, creates a temporary database with migrations and test data, and prints the address. If it warns about uncommitted changes and the feature relies on them, stop and ask the user.
+2. **Work only in the worktree.** Move into it (`EnterWorktree` with `path`, if the tool exists). Server: `npm run start:mock` in the background from the worktree folder; the port comes from its `.env`.
+3. **Check and commit.** `npm run check` passes in the worktree, and the changes are committed to the feature branch.
+4. **Show proof** in the session:
+   - interface — a screenshot of the changed screen from the running worktree, attached as a file (`SendUserFile`, if available); how to take one is described in [docs/README.md](docs/README.md#feature-worktrees);
+   - everything else — output that shows the new behavior: a test, an API response, a log or a database query. "The checks passed" alone is not enough.
+5. **Open a PR.** `git push -u origin feature/<slug>` (the hook runs the full check), then `gh pr create --base main` with a description: problem, solution, verification. No secrets or personal data. Wait for CI: `gh pr checks <number> --watch`. Fix a failed check in the same worktree.
+6. **Ask for confirmation** to merge, giving the PR link, the proof and the CI state. Do not merge without an explicit yes. After comments or new commits, repeat steps 3–6: an earlier yes does not cover them.
+7. **Merge.** `gh pr merge <number> --merge --match-head-commit <sha of the approved commit>`, only with green CI. Do not use `--admin`, `--squash`, `--delete-branch` or force-push. On a conflict, merge `origin/main` into the feature branch and return to step 3.
+8. **Clean up.** Only after the merge: stop your server, return to the main checkout (`ExitWorktree` with `keep`), run `git pull --ff-only`, `npm run wt:rm -- <slug>` and `git push origin --delete feature/<slug>`. `--force` deletes uncommitted changes, so use it only when the user asks for it directly.
 
-В `main` напрямую не коммитить и не пушить. Если нет `gh` или входа в него, остановитесь на шаге 5 и скажите об этом пользователю.
+Do not commit or push directly to `main`. If `gh` is missing or not signed in, stop at step 5 and tell the user.
 
-## Где что лежит
+## Where things are
 
-| Файл | Ответственность |
+| File | Responsibility |
 |---|---|
-| `src/transitions.ts` | таблица переходов статуса задачи, без импортов |
-| `src/queue.ts` | транзакции очереди; единственный, кто меняет статусы |
-| `src/config-store.ts` | версии конфига в базе: сохранение, закреплённая версия запуска |
-| `src/runner.ts` | цикл агента: ход модели → инструменты → пауза или результат |
-| `src/tools.ts` | политики: какие запуски разрешены, что вернуть модели; без I/O |
-| `src/pool.ts` | слоты, heartbeat, повторы |
-| `src/llm/` | провайдеры моделей за интерфейсом `LlmProvider` |
-| `src/app.ts` | сборка; только здесь подключаются конкретные провайдеры |
-| `scripts/worktree.ts` | создание и удаление worktree фичи и его базы |
-| `scripts/session-journal.mjs` | хуки журнала сессий: создание, проверка формата и свежести |
-| `test/unit/`, `test/*.test.ts` | тесты без базы и тесты с Postgres |
-| `scripts/seed.ts` | тестовые данные: запуски проходят через настоящую очередь с моделью-заглушкой |
+| `src/transitions.ts` | table of task status transitions, no imports |
+| `src/queue.ts` | queue transactions; the only place that changes statuses |
+| `src/config-store.ts` | config versions in the database: saving, the version pinned by a run |
+| `src/runner.ts` | agent loop: model turn → tools → pause or result |
+| `src/tools.ts` | policies: which spawns are allowed, what to return to the model; no I/O |
+| `src/pool.ts` | slots, heartbeat, retries |
+| `src/llm/` | model providers behind the `LlmProvider` interface |
+| `src/app.ts` | assembly; the only place that wires concrete providers |
+| `scripts/worktree.ts` | creating and removing a feature worktree and its database |
+| `scripts/session-journal.mjs` | session journal hooks: creation, format and freshness checks |
+| `test/unit/`, `test/*.test.ts` | tests without a database and tests with Postgres |
+| `scripts/seed.ts` | test data: runs go through the real queue with a mock model |
 
-Границы проверяет `.oxlintrc.json`. Если правило мешает, перенесите код в нужный модуль, а не ослабляйте правило.
+`.oxlintrc.json` checks the boundaries. If a rule gets in the way, move the code to the right module instead of weakening the rule.
 
-## Инварианты
+## Invariants
 
-1. Статус задачи меняется только через `move()` в `queue.ts` по таблице `TRANSITIONS`. Законченная задача статус не меняет.
-2. Писать в задачу может только владелец текущего `lockToken`; остальные получают `LeaseLostError`.
-3. `waiting` бывает только при незаконченных суб-задачах: последняя из них будит родителя в той же транзакции.
-4. У законченного запуска нет активных задач, а у идущего активна корневая.
-5. Переходы внутри запуска сначала блокируют строку `runs` (исключения: `claim` и `release`).
-6. История сессии неизменна: промпт, инструменты и сообщения берутся из `sessions`, а не из текущих файлов.
-7. Версия конфига неизменна, запуск закрепляет её при создании. Его задачи выполняют только агенты этой версии, с её таймингами, лимитами и повторами; `current` нужен лишь для новых запусков.
+1. A task status changes only through `move()` in `queue.ts`, following the `TRANSITIONS` table. A finished task never changes status.
+2. Only the holder of the current `lockToken` can write to a task; everyone else gets `LeaseLostError`.
+3. `waiting` exists only while there are unfinished sub-tasks: the last of them wakes the parent in the same transaction.
+4. A finished run has no active tasks, and a running one has an active root task.
+5. Transitions within a run lock the `runs` row first (exceptions: `claim` and `release`).
+6. Session history is immutable: the prompt, tools and messages come from `sessions`, not from the current files.
+7. A config version is immutable, and a run pins it on creation. Only agents of that version execute its tasks, with its timings, limits and retries; `current` is used only for new runs.
 
-Пункты 1–4 проверяет `test/invariants.test.ts` на случайных последовательностях. При падении он печатает `SEED=…`; повтор: `SEED=17 npx tsx --test test/invariants.test.ts`.
+Items 1–4 are checked by `test/invariants.test.ts` on random sequences. On failure it prints `SEED=…`; to repeat: `SEED=17 npx tsx --test test/invariants.test.ts`.
 
-## Как вносить изменения
+## How to make changes
 
-- Исправление ошибки начинается с теста, который из-за неё падает.
-- Новая операция очереди: переход в `TRANSITIONS`, метод в `queue.ts`, операция в `test/invariants.test.ts`.
-- Изменение сущностей: `npm run migration:generate`, затем подключить миграцию в `src/db/migrations/index.ts`. Существующие миграции не править.
-- Лимиты для агентов пула — в коде и версиях конфига. Текст в `roles/*.md` — просьба модели, а не гарантия.
-- Новый код приходит с тестами: порог 90% действует на `src`, `scripts` и `public`. Не исключайте файлы и не снижайте порог, чтобы проверка прошла. Хуки git не обходите (`--no-verify`).
-- Если одна и та же ошибка повторилась, добавьте тест или правило линтера, а не строку сюда.
-- Комментариев в коде нет, это проверяет `scripts/lint-policy.mjs`; неочевидные причины описывайте в [docs/design.md](docs/design.md). Сообщения — на русском. Схемы — в mermaid.
+- A bug fix starts with a test that fails because of the bug.
+- A new queue operation: a transition in `TRANSITIONS`, a method in `queue.ts`, an operation in `test/invariants.test.ts`.
+- Changing entities: `npm run migration:generate`, then register the migration in `src/db/migrations/index.ts`. Do not edit existing migrations.
+- Limits for pool agents live in code and config versions. The text in `roles/*.md` is a request to the model, not a guarantee.
+- New code comes with tests: the 90% threshold covers `src`, `scripts` and `public`. Do not exclude files or lower the threshold to make the check pass. Do not bypass git hooks (`--no-verify`).
+- If the same mistake happens again, add a test or a linter rule, not a line here.
+- There are no comments in the code, `scripts/lint-policy.mjs` checks this; describe non-obvious reasons in [docs/design.md](docs/design.md). Diagrams are in mermaid.
+- Rules on separate topics live in `.claude/rules/`, one file per topic.

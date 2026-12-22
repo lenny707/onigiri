@@ -41,7 +41,7 @@ export class AnthropicProvider implements LlmProvider {
         if (![408, 409, 429].includes(err.status)) throw new FatalError(err.message, { cause: err });
       }
       if (err instanceof Error && err.message.startsWith("Could not resolve authentication method")) {
-        throw new FatalError("Нет доступа к API Anthropic: выполните `ant auth login` или задайте ANTHROPIC_API_KEY в .env", { cause: err });
+        throw new FatalError("No access to the Anthropic API: run `ant auth login` or set ANTHROPIC_API_KEY in .env", { cause: err });
       }
       throw err;
     }

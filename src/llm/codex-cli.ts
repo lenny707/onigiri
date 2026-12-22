@@ -82,14 +82,14 @@ export class CodexCliProvider implements LlmProvider {
   async problem(): Promise<string | null> {
     try {
       const { code } = await this.#exec(["login", "status"], "", AbortSignal.timeout(15_000));
-      return code === 0 ? null : `codex не авторизован. Выполните: ${this.bin.includes(" ") ? `"${this.bin}"` : this.bin} login`;
+      return code === 0 ? null : `codex is not signed in. Run: ${this.bin.includes(" ") ? `"${this.bin}"` : this.bin} login`;
     } catch (err) {
       return err instanceof Error ? err.message : String(err);
     }
   }
 
   #exec(args: string[], input: string, signal: AbortSignal) {
-    const notFound = `Не найден codex (${this.bin}). Установите Codex CLI или задайте путь в CODEX_BIN`;
+    const notFound = `codex not found (${this.bin}). Install Codex CLI or set the path in CODEX_BIN`;
     return runCli({ bin: this.bin, args, input, env: this.env, signal, notFound });
   }
 }
@@ -108,7 +108,7 @@ function parseEvents({ stdout, stderr, code }: { stdout: string; stderr: string;
   const completed = latestFirst.find((e) => e.type === "turn.completed");
   if (failure || !completed) {
     const reason = failure ?? latestFirst.find((e) => e.type === "error")?.message ?? (stderr || stdout).trim().slice(-500);
-    const message = `codex: ${reason || `код ${code}`}`;
+    const message = `codex: ${reason || `code ${code}`}`;
     throw PERMANENT_ERROR.test(message) ? new FatalError(message) : new Error(message);
   }
   return {
@@ -132,7 +132,7 @@ function parseDecision(text: string): Decision {
   try {
     decision = JSON.parse(text) as Decision;
   } catch {
-    throw new Error("codex не вернул структурированный ответ");
+    throw new Error("codex did not return a structured answer");
   }
   return { ...decision, agents: decision.agents?.map(withoutNulls) };
 }

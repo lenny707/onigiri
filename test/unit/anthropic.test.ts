@@ -22,7 +22,7 @@ const server = createServer(async (req, res) => {
   received = { body: JSON.parse(raw), beta: req.headers["anthropic-beta"] as string | undefined };
   if (status !== 200) {
     res.writeHead(status, { "content-type": "application/json", "x-should-retry": "false" });
-    return res.end(JSON.stringify({ type: "error", error: { type: "error", message: "нет" } }));
+    return res.end(JSON.stringify({ type: "error", error: { type: "error", message: "missing" } }));
   }
   res.writeHead(200, { "content-type": "text/event-stream" });
   res.end(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""));
@@ -37,10 +37,10 @@ after(() => server.close());
 
 const request = (): CompletionRequest => ({
   agent: { name: "a", provider: "anthropic", model: "claude-opus-5-6", count: 1, effort: "medium", fallbacks: true },
-  maxTokens: 64000, system: "роль", tools: [], messages: [{ role: "user", content: "задание" }], signal: new AbortController().signal,
+  maxTokens: 64000, system: "role", tools: [], messages: [{ role: "user", content: "task" }], signal: new AbortController().signal,
 });
 
-test("запрос и разбор потокового ответа", async () => {
+test("request and parsing of a streamed answer", async () => {
   const out = await new AnthropicProvider().complete(request());
   assert.deepEqual([out.stopReason, out.inputTokens, out.outputTokens], ["tool_use", 10, 9]);
   assert.deepEqual(JSON.parse(JSON.stringify(out.content)), [{ type: "tool_use", id: "t1", name: "spawn_agents", input: { agents: [] } }]);
@@ -50,16 +50,16 @@ test("запрос и разбор потокового ответа", async () 
   assert.match(received.beta!, /server-side-fallback/);
 });
 
-test("ошибки запроса не повторяются, перегрузка повторяется", async () => {
+test("request errors are not retried, overload is retried", async () => {
   status = 401;
   await assert.rejects(new AnthropicProvider().complete(request()), FatalError);
   status = 529;
   await assert.rejects(new AnthropicProvider().complete(request()), (e) => !(e instanceof FatalError));
 });
 
-test("без ключа и входа ошибка объясняет, что сделать, и не повторяется", async () => {
+test("without a key or sign-in the error explains what to do and is not retried", async () => {
   const saved = { ...process.env };
-  Object.assign(process.env, { ANTHROPIC_API_KEY: "", ANTHROPIC_CONFIG_DIR: "/нет", HOME: "/нет" });
+  Object.assign(process.env, { ANTHROPIC_API_KEY: "", ANTHROPIC_CONFIG_DIR: "/missing", HOME: "/missing" });
   delete process.env.ANTHROPIC_AUTH_TOKEN;
   try {
     await assert.rejects(new AnthropicProvider().complete(request()), (err: Error) => err instanceof FatalError && /ant auth login/.test(err.message));

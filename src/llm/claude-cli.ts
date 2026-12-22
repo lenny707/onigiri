@@ -38,10 +38,10 @@ export class ClaudeCliProvider implements LlmProvider {
     try {
       out = JSON.parse(stdout);
     } catch {
-      throw new Error(`claude завершился с кодом ${code}: ${(stderr || stdout).trim().slice(0, 500)}`);
+      throw new Error(`claude exited with code ${code}: ${(stderr || stdout).trim().slice(0, 500)}`);
     }
     if (out.is_error) {
-      const message = `claude: ${out.result ?? `код ${code}`}`;
+      const message = `claude: ${out.result ?? `code ${code}`}`;
       const status = out.api_error_status;
       if (status && (status >= 500 || status === 408)) throw new Error(message);
       throw new FatalError(message);
@@ -52,21 +52,21 @@ export class ClaudeCliProvider implements LlmProvider {
       outputTokens: out.usage?.output_tokens ?? 0,
     };
     const decision = out.structured_output;
-    if (spawnTool && !decision) throw new Error("claude не вернул структурированный ответ");
+    if (spawnTool && !decision) throw new Error("claude did not return a structured answer");
     return { ...(decision ? decisionReply(decision) : textReply(out.result ?? "")), ...usage };
   }
 
   async problem(): Promise<string | null> {
     try {
       const { stdout } = await this.#exec(["auth", "status"], "", AbortSignal.timeout(15_000));
-      return JSON.parse(stdout).loggedIn ? null : `claude не авторизован. Выполните: ${this.bin.includes(" ") ? `"${this.bin}"` : this.bin} auth login`;
+      return JSON.parse(stdout).loggedIn ? null : `claude is not signed in. Run: ${this.bin.includes(" ") ? `"${this.bin}"` : this.bin} auth login`;
     } catch (err) {
       return err instanceof Error ? err.message : String(err);
     }
   }
 
   #exec(args: string[], input: string, signal: AbortSignal) {
-    const notFound = `Не найден claude (${this.bin}). Установите Claude Code или задайте путь в CLAUDE_BIN`;
+    const notFound = `claude not found (${this.bin}). Install Claude Code or set the path in CLAUDE_BIN`;
     return runCli({ bin: this.bin, args, input, env: this.env, signal, notFound });
   }
 }

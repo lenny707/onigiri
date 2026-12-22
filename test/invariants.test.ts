@@ -20,16 +20,16 @@ before(async () => {
 after(() => pg.close());
 
 const INVARIANTS: Record<string, string> = {
-  "waiting только при незаконченных суб-задачах": `
+  "waiting only with unfinished sub-tasks": `
     SELECT t.id FROM tasks t WHERE t.status = 'waiting' AND NOT EXISTS (
       SELECT 1 FROM tasks c WHERE c.parent_id = t.id AND c.status IN ('queued', 'running', 'waiting'))`,
-  "законченный запуск не имеет активных задач": `
+  "a finished run has no active tasks": `
     SELECT t.id FROM tasks t JOIN runs r ON r.id = t.run_id
     WHERE r.status <> 'running' AND t.status IN ('queued', 'running', 'waiting')`,
-  "у идущего запуска активна корневая задача": `
+  "a running run has an active root task": `
     SELECT r.id FROM runs r JOIN tasks t ON t.run_id = r.id AND t.parent_id IS NULL
     WHERE r.status = 'running' AND t.status NOT IN ('queued', 'running', 'waiting')`,
-  "lock_token есть у задачи в работе и только у неё": `
+  "a running task has a lock_token and no other task does": `
     SELECT id FROM tasks WHERE (status = 'running') <> (lock_token IS NOT NULL)`,
 };
 
@@ -45,7 +45,7 @@ async function forbidUnknownTransitions(db: DataSource) {
   await db.query(`
     CREATE FUNCTION check_transition() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
       IF OLD.status || '>' || NEW.status NOT IN (${allowed.join(", ")}) THEN
-        RAISE EXCEPTION 'Перехода % > % нет в TRANSITIONS', OLD.status, NEW.status;
+        RAISE EXCEPTION 'Transition % > % is not in TRANSITIONS', OLD.status, NEW.status;
       END IF;
       RETURN NEW;
     END $$`);
@@ -72,7 +72,7 @@ const sessionOf = (task: ClaimedTask) =>
   });
 const subTasks = (count: number): NewSubTask[] =>
   Array.from({ length: count }, (_, position) => ({
-    role: "analyst", model: "small", title: `часть ${position}`, prompt: "задача", toolUseId: "call", position,
+    role: "analyst", model: "small", title: `part ${position}`, prompt: "task", toolUseId: "call", position,
   }));
 
 function random(seed: number) {
@@ -90,12 +90,12 @@ function random(seed: number) {
 }
 
 async function assertRejected(queue: TaskQueue, task: ClaimedTask) {
-  assert.equal(await queue.heartbeat(task), false, "heartbeat без прав на задачу");
-  assert.equal(await queue.fail(task, "поздно", true), "lost");
+  assert.equal(await queue.heartbeat(task), false, "heartbeat without rights to the task");
+  assert.equal(await queue.fail(task, "late", true), "lost");
   await queue.release(task);
   await assert.rejects(queue.saveProgress(task, sessionOf(task)), LeaseLostError);
   await assert.rejects(queue.suspend(task, sessionOf(task), subTasks(1), USAGE), LeaseLostError);
-  await assert.rejects(queue.complete(task, "поздно", sessionOf(task), USAGE), LeaseLostError);
+  await assert.rejects(queue.complete(task, "late", sessionOf(task), USAGE), LeaseLostError);
 }
 
 async function simulate(seed: number, seen: Set<string>) {
@@ -113,7 +113,7 @@ async function simulate(seed: number, seen: Set<string>) {
     return task;
   };
   const operations: Record<string, () => Promise<unknown>> = {
-    createRun: async () => runs.push((await queue.createRun("задание", "orchestrator", "big")).runId),
+    createRun: async () => runs.push((await queue.createRun("task", "orchestrator", "big")).runId),
     claimBig: () => claim("big"),
     claimSmall: () => claim("small"),
   };
@@ -123,12 +123,12 @@ async function simulate(seed: number, seen: Set<string>) {
       held.push(task);
     },
     suspend: async (task) => {
-      if (task.parentId) return queue.complete(task, "часть", sessionOf(task), USAGE);
+      if (task.parentId) return queue.complete(task, "part", sessionOf(task), USAGE);
       await queue.suspend(task, sessionOf(task), subTasks(1 + rnd.int(3)), USAGE);
     },
-    complete: (task) => queue.complete(task, "готово", sessionOf(task), USAGE),
-    failRetryable: (task) => queue.fail(task, "сбой", true),
-    failFatal: (task) => queue.fail(task, "ошибка", false),
+    complete: (task) => queue.complete(task, "done", sessionOf(task), USAGE),
+    failRetryable: (task) => queue.fail(task, "failure", true),
+    failFatal: (task) => queue.fail(task, "error", false),
     release: (task) => queue.release(task),
     crash: async (task) => {
       await db.query("UPDATE tasks SET heartbeat_at = now() - interval '1 day' WHERE id = $1", [task.id]);
@@ -161,54 +161,54 @@ async function simulate(seed: number, seen: Set<string>) {
         await onHeld[name]!(task);
         if (!held.includes(task)) lost.push(task);
       }
-      await checkInvariants(db, `seed ${seed}, шаг ${step}`);
+      await checkInvariants(db, `seed ${seed}, step ${step}`);
     }
 
     trace.push("drain");
-    for (const task of held) await queue.complete(task, "готово", sessionOf(task), USAGE);
+    for (const task of held) await queue.complete(task, "done", sessionOf(task), USAGE);
     for (;;) {
       const task = (await queue.claim("agent", "small")) ?? (await queue.claim("agent", "big"));
       if (!task) break;
-      await queue.complete(task, "готово", sessionOf(task), USAGE);
+      await queue.complete(task, "done", sessionOf(task), USAGE);
     }
-    await checkInvariants(db, `seed ${seed}, конец`);
-    assert.deepEqual(await db.query("SELECT id FROM runs WHERE status = 'running'"), [], "есть зависшие запуски");
+    await checkInvariants(db, `seed ${seed}, end`);
+    assert.deepEqual(await db.query("SELECT id FROM runs WHERE status = 'running'"), [], "there are stuck runs");
   } catch (err) {
-    throw new Error(`SEED=${seed}: ${(err as Error).message}\nОперации: ${trace.join(" → ")}`, { cause: err });
+    throw new Error(`SEED=${seed}: ${(err as Error).message}\nOperations: ${trace.join(" → ")}`, { cause: err });
   } finally {
     await db.destroy();
   }
 }
 
-test("случайные последовательности операций не нарушают инварианты очереди", async () => {
+test("random sequences of operations do not break queue invariants", async () => {
   const seen = new Set<string>();
   for (const seed of SEEDS) await simulate(seed, seen);
-  if (!process.env.SEED) assert.equal(seen.size, 12, `проверены не все операции: ${[...seen].join(", ")}`);
+  if (!process.env.SEED) assert.equal(seen.size, 12, `not all operations were checked: ${[...seen].join(", ")}`);
 });
 
-test("одновременное завершение суб-агентов и отмена не оставляют зависших запусков", async () => {
+test("simultaneous completion of sub-agents and cancellation leave no stuck runs", async () => {
   const { db, queue } = await openQueue();
   try {
     for (let round = 0; round < 20; round++) {
-      const { runId } = await queue.createRun("задание", "orchestrator", "big");
+      const { runId } = await queue.createRun("task", "orchestrator", "big");
       const root = (await queue.claim("agent", "big"))!;
       await queue.suspend(root, sessionOf(root), subTasks(3), USAGE);
       const children = await Promise.all([1, 2, 3].map(() => queue.claim("agent", "small")));
       const [a, b, c] = children as [ClaimedTask, ClaimedTask, ClaimedTask];
       const cancel = round % 2 === 1;
       const outcomes = await Promise.allSettled([
-        queue.complete(a, "часть", sessionOf(a), USAGE),
-        queue.fail(b, "ошибка", false),
-        queue.complete(c, "часть", sessionOf(c), USAGE),
+        queue.complete(a, "part", sessionOf(a), USAGE),
+        queue.fail(b, "error", false),
+        queue.complete(c, "part", sessionOf(c), USAGE),
         ...(cancel ? [queue.cancelRun(runId)] : []),
       ]);
       for (const o of outcomes) {
         if (o.status === "rejected") assert.ok(cancel && o.reason instanceof LeaseLostError, String(o.reason));
       }
-      await checkInvariants(db, `раунд ${round}`);
+      await checkInvariants(db, `round ${round}`);
       const resumed = await queue.claim("agent", "big");
       assert.equal(resumed?.id, cancel ? undefined : root.id);
-      if (resumed) await queue.complete(resumed, "вывод", sessionOf(resumed), USAGE);
+      if (resumed) await queue.complete(resumed, "conclusion", sessionOf(resumed), USAGE);
     }
   } finally {
     await db.destroy();

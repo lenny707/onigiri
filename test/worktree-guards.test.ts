@@ -39,19 +39,19 @@ after(async () => {
   await pg.close();
 });
 
-test("worktree нельзя создать дважды и удалить изнутри, а черновики в нём удаляет только --force", async () => {
+test("a worktree cannot be created twice or removed from inside, and only --force deletes drafts in it", async () => {
   const path = join(repo, ".claude", "worktrees", slug);
-  writeFileSync(join(repo, "draft.txt"), "черновик");
-  assert.match((await worktree(["new", slug])).stderr, /незакоммиченные изменения/);
-  await assert.rejects(worktree(["new", slug]), /Worktree уже существует/);
-  await assert.rejects(worktree(["rm", slug], { cwd: path }), /изнутри/);
-  writeFileSync(join(path, "draft.txt"), "черновик");
+  writeFileSync(join(repo, "draft.txt"), "draft");
+  assert.match((await worktree(["new", slug])).stderr, /uncommitted changes/);
+  await assert.rejects(worktree(["new", slug]), /Worktree already exists/);
+  await assert.rejects(worktree(["rm", slug], { cwd: path }), /from inside/);
+  writeFileSync(join(path, "draft.txt"), "draft");
   await worktree(["rm", slug, "--force"]);
   assert.equal(existsSync(path), false);
 });
 
-test("неверный вызов и чужой сервер отклоняются", async () => {
-  await assert.rejects(worktree(["new"]), /Использование/);
-  await assert.rejects(worktree(["list", slug]), /Использование/);
-  await assert.rejects(worktree(["new", slug], { url: "postgres://pipe@db.example.com/pipe" }), /только на локальном Postgres/);
+test("an invalid call and a foreign server are rejected", async () => {
+  await assert.rejects(worktree(["new"]), /Usage/);
+  await assert.rejects(worktree(["list", slug]), /Usage/);
+  await assert.rejects(worktree(["new", slug], { url: "postgres://pipe@db.example.com/pipe" }), /only on a local Postgres/);
 });

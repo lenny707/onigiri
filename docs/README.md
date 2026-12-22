@@ -19,7 +19,7 @@ The local CLIs use your subscriptions; for a server used by others, configure `p
 
 For development, `npm run dev` (or `npm run dev:mock`) restarts the server when source files, `roles/*.md`, or `.env` change; unfinished tasks return to the queue. Files in `public/` need only a page reload.
 
-In the interface, a session is one run with its tasks and model dialogs. "Новая сессия" opens the form for a new one; the sidebar lists past sessions with search.
+In the interface, a session is one run with its tasks and model dialogs. "New session" opens the form for a new one; the sidebar lists past sessions with search.
 
 ## Feature worktrees
 
@@ -111,7 +111,7 @@ Any unfinished task can be cancelled (`cancelled`). The `tasks` table stores rol
 
 ## Configuration
 
-The config lives only in the database. Press "Настроить" next to the pool in the interface; edits are saved automatically (see [Config versions](#config-versions)). An empty database starts with `DEFAULT_CONFIG` from [`src/config.ts`](../src/config.ts). The listening address is not part of it: set `PORT` (3000) and `BIND_HOST` (`127.0.0.1`) in `.env`. `pool` defines model slots and providers; `orchestrator` sets spawn limits; `subAgents.defaultModel` selects a fallback model; `queue` controls stale leases and retries; `limits` controls turns and API tokens. Providers are `claude-cli`, `codex-cli` (ChatGPT), `anthropic`, and `mock`. Each model may appear in `pool` once. An optional `subAgentModel` on a pool group overrides `subAgents.defaultModel` for sub-agents started by that group; the order is the orchestrator's explicit choice, the role's `model`, `subAgentModel`, then `subAgents.defaultModel`. `codex debug models` lists the available ChatGPT models. Set `CLAUDE_BIN` in `.env` if Claude is outside `PATH` and `~/.local/bin`, and `CODEX_BIN` if Codex is outside `PATH`.
+The config lives only in the database. Press "Configure" next to the pool in the interface; edits are saved automatically (see [Config versions](#config-versions)). An empty database starts with `DEFAULT_CONFIG` from [`src/config.ts`](../src/config.ts). The listening address is not part of it: set `PORT` (3000) and `BIND_HOST` (`127.0.0.1`) in `.env`. `pool` defines model slots and providers; `orchestrator` sets spawn limits; `subAgents.defaultModel` selects a fallback model; `queue` controls stale leases and retries; `limits` controls turns and API tokens. Providers are `claude-cli`, `codex-cli` (ChatGPT), `anthropic`, and `mock`. Each model may appear in `pool` once. An optional `subAgentModel` on a pool group overrides `subAgents.defaultModel` for sub-agents started by that group; the order is the orchestrator's explicit choice, the role's `model`, `subAgentModel`, then `subAgents.defaultModel`. `codex debug models` lists the available ChatGPT models. Set `CLAUDE_BIN` in `.env` if Claude is outside `PATH` and `~/.local/bin`, and `CODEX_BIN` if Codex is outside `PATH`.
 
 ### Config versions
 

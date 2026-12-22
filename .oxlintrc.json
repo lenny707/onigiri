@@ -21,7 +21,7 @@
       "rules": {
         "no-restricted-imports": ["error", { "patterns": [{
           "regex": ".*",
-          "message": "transitions.ts — чистое ядро без зависимостей. Код с I/O оставьте в queue.ts."
+          "message": "transitions.ts is a pure core without dependencies. Keep code with I/O in queue.ts."
         }] }]
       }
     },
@@ -31,7 +31,7 @@
         "no-restricted-imports": ["error", { "patterns": [{
           "regex": "^(typeorm|pg|node:fs.*|node:child_process)$|/(db/.*|queue|runner|pool|api|app)\\.ts$",
           "allowTypeImports": true,
-          "message": "tools.ts — политики без I/O: данные приходят аргументами, запись делает TaskQueue. Разрешён только import type."
+          "message": "tools.ts holds policies without I/O: data comes in as arguments, TaskQueue does the writing. Only import type is allowed."
         }] }]
       }
     },
@@ -40,7 +40,7 @@
       "rules": {
         "no-restricted-imports": ["error", { "patterns": [{
           "regex": "^(typeorm|pg)$|/(db/.*|queue|runner|pool|api|app|tools)\\.ts$",
-          "message": "Провайдер модели не знает об очереди и базе: всё нужное передайте через CompletionRequest в llm/types.ts."
+          "message": "A model provider knows nothing about the queue or the database: pass everything it needs through CompletionRequest in llm/types.ts."
         }] }]
       }
     },
@@ -49,7 +49,7 @@
       "rules": {
         "no-restricted-imports": ["error", { "patterns": [{
           "regex": "/(llm/.*|runner|pool|api|app|tools|roles)\\.ts$",
-          "message": "Очередь не знает о моделях и ролях. Решения принимает runner.ts и передаёт сюда готовые данные."
+          "message": "The queue knows nothing about models or roles. runner.ts makes the decisions and passes ready data here."
         }] }]
       }
     },
@@ -58,7 +58,7 @@
       "rules": {
         "no-restricted-imports": ["error", { "patterns": [{
           "regex": "^(typeorm|pg)$|/(llm/(anthropic|claude-cli|codex-cli|cli|mock)|pool|api|app)\\.ts$",
-          "message": "Цикл агента пишет в базу только через TaskQueue, а к модели обращается только через LlmProvider."
+          "message": "The agent loop writes to the database only through TaskQueue and calls the model only through LlmProvider."
         }] }]
       }
     },
@@ -67,7 +67,7 @@
       "rules": {
         "no-restricted-imports": ["error", { "patterns": [{
           "regex": "/(llm/(anthropic|claude-cli|codex-cli|cli|mock)|app)\\.ts$",
-          "message": "Конкретные провайдеры подключает только app.ts; здесь используйте LlmProvider из llm/types.ts."
+          "message": "Only app.ts wires concrete providers; use LlmProvider from llm/types.ts here."
         }] }]
       }
     }

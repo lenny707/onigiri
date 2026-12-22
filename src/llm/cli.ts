@@ -42,10 +42,10 @@ export const findSpawnTool = (tools: ToolDef[]) =>
 
 export const wantsWebSearch = (tools: ToolDef[]) => tools.some((t) => "name" in t && t.name === "web_search");
 
-export const spawnInstructions = (tool: SpawnTool) => `# Как вызвать spawn_agents
+export const spawnInstructions = (tool: SpawnTool) => `# How to call spawn_agents
 ${tool.description}
 
-Отвечай только структурированным ответом. Чтобы запустить суб-агентов, верни action = "spawn_agents" и список agents. Чтобы закончить задание, верни action = "answer" и полный текст вывода в answer.`;
+Reply only with a structured answer. To start sub-agents, return action = "spawn_agents" and the agents list. To finish the task, return action = "answer" and the full text of the conclusion in answer.`;
 
 export function decisionSchema(tool: SpawnTool) {
   const { agents } = tool.input_schema.properties as Record<string, unknown>;
@@ -54,7 +54,7 @@ export function decisionSchema(tool: SpawnTool) {
     properties: {
       action: { type: "string", enum: ["spawn_agents", "answer"] },
       agents,
-      answer: { type: "string", description: "Итоговый вывод, если action = answer" },
+      answer: { type: "string", description: "The final conclusion, if action = answer" },
     },
     required: ["action"],
   };
@@ -76,17 +76,17 @@ export function renderHistory(messages: CompletionRequest["messages"]): string {
   const task = typeof first!.content === "string" ? first!.content : JSON.stringify(first!.content);
   if (rest.length === 0) return task;
   const steps = rest.map((m) => ({
-    [m.role === "assistant" ? "твой_ход" : "результаты"]:
+    [m.role === "assistant" ? "your_turn" : "results"]:
       typeof m.content === "string"
         ? m.content
         : (m.content ?? []).map((b) => {
             if (b.type === "text") return b.text;
             if (b.type === "tool_use") return { [b.name]: b.input };
-            if (b.type === "tool_result") return { ошибка: b.is_error ?? false, ответ: parseJson(b.content) };
+            if (b.type === "tool_result") return { error: b.is_error ?? false, answer: parseJson(b.content) };
             return b;
           }),
   }));
-  return `Задание:\n${task}\n\nТы уже начал работу над ним. Ход работы в JSON:\n${JSON.stringify(steps, null, 2)}\n\nПродолжи с этого места.`;
+  return `Task:\n${task}\n\nYou have already started working on it. Progress so far in JSON:\n${JSON.stringify(steps, null, 2)}\n\nContinue from this point.`;
 }
 
 function parseJson(value: unknown): unknown {

@@ -14,7 +14,7 @@
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR\"/scripts/session-journal.mjs stop",
             "timeout": 15,
-            "statusMessage": "журнал сессии"
+            "statusMessage": "session journal"
           }
         ]
       }

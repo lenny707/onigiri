@@ -14,7 +14,7 @@ export class TaskRunner {
 
   async run(task: ClaimedTask, config: PoolConfig, agent: PoolEntry, llm: LlmProvider, signal: AbortSignal): Promise<void> {
     const role = this.roles.get(task.role);
-    if (!role) throw new FatalError(`Роль "${task.role}" не описана в roles/`);
+    if (!role) throw new FatalError(`Role "${task.role}" is not defined in roles/`);
 
     const session = await this.#openSession(task, config);
 
@@ -30,11 +30,11 @@ export class TaskRunner {
       });
       const usage = { inputTokens: reply.inputTokens, outputTokens: reply.outputTokens };
       session.turns++;
-      await this.log.info("llm.turn", `Ход ${session.turns}: ${reply.stopReason}, токены ${usage.inputTokens} → ${usage.outputTokens}`, ctx(task));
+      await this.log.info("llm.turn", `Turn ${session.turns}: ${reply.stopReason}, tokens ${usage.inputTokens} → ${usage.outputTokens}`, ctx(task));
 
       if (!["end_turn", "stop_sequence", "tool_use", "pause_turn"].includes(reply.stopReason ?? "")) {
         const details = reply.stopDetails ? ` (${reply.stopDetails})` : "";
-        throw new FatalError(`Модель остановилась раньше времени: ${reply.stopReason}${details}`);
+        throw new FatalError(`The model stopped early: ${reply.stopReason}${details}`);
       }
       session.messages.push({ role: "assistant", content: reply.content });
 
@@ -44,9 +44,9 @@ export class TaskRunner {
       }
       if (reply.stopReason !== "tool_use") {
         const result = textOf(reply.content);
-        if (!result) throw new FatalError("Модель вернула пустой ответ");
+        if (!result) throw new FatalError("The model returned an empty answer");
         await this.queue.complete(task, result, session, usage);
-        await this.log.info("task.completed", `Готово: ${task.title}`, ctx(task));
+        await this.log.info("task.completed", `Done: ${task.title}`, ctx(task));
         return;
       }
 
@@ -66,7 +66,7 @@ export class TaskRunner {
         await this.queue.suspend(task, session, children, usage);
         await this.log.info(
           "task.suspended",
-          `Пауза, сессия сохранена. В очереди суб-агенты: ${children.map((c) => `${c.role} «${c.title}»`).join(", ")}`,
+          `Paused, session saved. Sub-agents queued: ${children.map((c) => `${c.role} "${c.title}"`).join(", ")}`,
           ctx(task),
         );
         return;
@@ -74,7 +74,7 @@ export class TaskRunner {
       session.messages.push({ role: "user", content: collectResults(calls, [], rejected) });
       await this.queue.saveProgress(task, session, usage);
     }
-    throw new FatalError(`Превышен лимит ходов: ${config.limits.maxTurns}`);
+    throw new FatalError(`Turn limit exceeded: ${config.limits.maxTurns}`);
   }
 
   async #openSession(task: ClaimedTask, config: PoolConfig): Promise<Session> {
@@ -102,9 +102,9 @@ export class TaskRunner {
       saved.pendingResults = [];
       await this.queue.saveProgress(task, saved);
       const done = children.filter((c) => c.status === "completed").length;
-      await this.log.info("task.resumed", `Сессия восстановлена, получены результаты: ${done} из ${children.length}`, ctx(task));
+      await this.log.info("task.resumed", `Session restored, results received: ${done} of ${children.length}`, ctx(task));
     } else {
-      await this.log.info("task.resumed", `Сессия восстановлена после прерывания, ход ${saved.turns}`, ctx(task));
+      await this.log.info("task.resumed", `Session restored after an interruption, turn ${saved.turns}`, ctx(task));
     }
     return saved;
   }

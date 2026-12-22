@@ -14,17 +14,17 @@ before(async () => {
 });
 after(() => pg.close());
 
-test("сервер отдаёт интерфейс, выполняет запуск, а по SIGTERM останавливается без ошибки", async () => {
+test("the server serves the interface, executes a run and stops without an error on SIGTERM", async () => {
   const env = { ...process.env, DATABASE_URL: await pg.createDatabase(), LLM_PROVIDER: "mock", MOCK_DELAY_MS: "0", PORT: "0" };
   const server = spawn(process.execPath, args, { env });
   const exited = once(server, "exit");
   try {
     let output = "";
     server.stdout.on("data", (chunk) => (output += chunk));
-    while (!output.includes("Интерфейс")) await once(server.stdout, "data", { signal: AbortSignal.timeout(10_000) });
-    const url = /Интерфейс: (\S+)/.exec(output)![1]!;
-    assert.match(await (await fetch(url)).text(), /Пул агентов/);
-    const body = JSON.stringify({ prompt: "Проверка" });
+    while (!output.includes("Interface")) await once(server.stdout, "data", { signal: AbortSignal.timeout(10_000) });
+    const url = /Interface: (\S+)/.exec(output)![1]!;
+    assert.match(await (await fetch(url)).text(), /Agent pool/);
+    const body = JSON.stringify({ prompt: "Check" });
     const created = await fetch(`${url}/api/runs`, { method: "POST", headers: { "content-type": "application/json" }, body });
     const { runId } = await created.json() as { runId: string };
     let run = { status: "running", output: "" };
@@ -44,7 +44,7 @@ test("сервер отдаёт интерфейс, выполняет запу�
   assert.deepEqual(await exited, [0, null]);
 });
 
-test("без Postgres сервер подсказывает, как его запустить", async () => {
+test("without Postgres the server tells how to start it", async () => {
   const env = { ...process.env, DATABASE_URL: "postgres://pipe:pipe@127.0.0.1:1/pipe", PORT: "0" };
-  await assert.rejects(promisify(execFile)(process.execPath, args, { env }), /Postgres недоступен/);
+  await assert.rejects(promisify(execFile)(process.execPath, args, { env }), /Postgres is unavailable/);
 });
