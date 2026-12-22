@@ -1,12 +1,13 @@
 import "reflect-metadata";
 import { existsSync } from "node:fs";
 import { DataSource } from "typeorm";
+import { DEFAULT_DATABASE_URL } from "./default-url.ts";
 import { Agent, Log, Run, Session, Task } from "./entities.ts";
 import * as migrations from "./migrations/index.ts";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
-export const DEFAULT_DATABASE_URL = "postgres://pipe:pipe@127.0.0.1:5433/pipe";
+export { DEFAULT_DATABASE_URL };
 
 export function createDataSource(url = process.env.DATABASE_URL || DEFAULT_DATABASE_URL): DataSource {
   return new DataSource({

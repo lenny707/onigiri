@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const sourceRoots = ["src", "test", "scripts", "public"];
 const sourceExtensions = new Set([".ts", ".js", ".css", ".html"]);
 const markdownExtensions = new Set([".md"]);
-const skippedDirectories = new Set(["node_modules", ".git", ".pgdata"]);
+const skippedDirectories = new Set(["node_modules", ".git", ".pgdata", "worktrees"]);
 const errors = [];
 
 async function filesUnder(directory, extensions) {
