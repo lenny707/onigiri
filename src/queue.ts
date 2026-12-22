@@ -15,26 +15,15 @@ export interface Usage {
   outputTokens: number;
 }
 
-/** Задачу отменили или отдали другому агенту; писать в неё больше нельзя. */
 export class LeaseLostError extends Error {
   constructor() {
     super("задача больше не закреплена за этим агентом");
   }
 }
 
-/**
- * Очередь задач в Postgres.
- *
- * Статус задачи меняет только move() по таблице из transitions.ts.
- * Захват — FOR UPDATE SKIP LOCKED. Все остальные переходы статусов сначала
- * блокируют строку запуска, поэтому внутри одного запуска идут строго по
- * очереди: последний закончивший суб-агент всегда разбудит оркестратора,
- * а отмена не разминется с созданием новых задач.
- */
 export class TaskQueue {
   constructor(private db: DataSource, private config: Config, private log: Logger) {}
 
-  /** Запуск пайплайна — это задача оркестратора в очереди. */
   async createRun(prompt: string, role: string, model: string): Promise<{ runId: string; taskId: string }> {
     const ids = await this.db.transaction(async (tx) => {
       const run = await tx.save(tx.create(Run, { prompt: clean(prompt) }));
@@ -71,7 +60,6 @@ export class TaskQueue {
     });
   }
 
-  /** false — задача отнята: агент должен остановиться. */
   async heartbeat(task: ClaimedTask): Promise<boolean> {
     const res = await this.db
       .getRepository(Task)
@@ -79,7 +67,6 @@ export class TaskQueue {
     return res.affected === 1;
   }
 
-  /** Сохраняет сессию после хода модели, чтобы после сбоя продолжить с него. */
   async saveProgress(task: ClaimedTask, session: Session, usage?: Usage): Promise<void> {
     await this.db.transaction(async (tx) => {
       await this.#lockOwned(tx, task);
@@ -87,7 +74,6 @@ export class TaskQueue {
     });
   }
 
-  /** Пауза: сессия в базе, суб-агенты в очереди, агент свободен. Всё одной транзакцией. */
   async suspend(task: ClaimedTask, session: Session, children: NewSubTask[], usage: Usage): Promise<void> {
     await this.db.transaction(async (tx) => {
       await this.#lockOwned(tx, task);
@@ -121,7 +107,6 @@ export class TaskQueue {
     });
   }
 
-  /** Возвращает, что стало с задачей: повтор, окончательная ошибка или она уже не наша. */
   async fail(task: ClaimedTask, error: string, retryable: boolean): Promise<"retry" | "failed" | "lost"> {
     return this.db.transaction(async (tx) => {
       const current = await this.#lockOwned(tx, task).catch((err) => {
@@ -148,12 +133,10 @@ export class TaskQueue {
     });
   }
 
-  /** Сервер останавливается: вернуть задачу в очередь, не тратя попытку. */
   async release(task: ClaimedTask): Promise<void> {
     await move(this.db.manager, "release", { id: task.id, lockToken: task.lockToken }, { attempts: () => "attempts - 1", ...RELEASED });
   }
 
-  /** Задачи, чей агент перестал подавать признаки жизни. */
   async reapStale(): Promise<void> {
     const stale = (await this.db
       .createQueryBuilder(Task, "t")
@@ -181,7 +164,6 @@ export class TaskQueue {
     return cancelled;
   }
 
-  /** Суб-агенты, созданные указанными вызовами spawn_agents. */
   subTasks(parentId: string, toolUseIds: string[]): Promise<Task[]> {
     return this.db.getRepository(Task).find({ where: { parentId, toolUseId: In(toolUseIds) }, order: { position: "ASC" } });
   }
@@ -209,7 +191,6 @@ export class TaskQueue {
     return current;
   }
 
-  /** Задача закончилась: завершить запуск или разбудить родителя, если это был последний суб-агент. */
   async #settle(tx: EntityManager, taskId: string): Promise<void> {
     const task = await tx.findOneByOrFail(Task, { id: taskId });
     if (!task.parentId) {
@@ -237,7 +218,6 @@ const RELEASED = { agentId: null, lockToken: null, heartbeatAt: null };
 
 type TaskPatch = Omit<Parameters<typeof EntityManager.prototype.update<Task>>[2], "status">;
 
-/** Единственное место, где меняется статус задачи: строки не в исходном статусе не затрагиваются. */
 function move(tx: EntityManager, name: Transition, where: FindOptionsWhere<Task>, patch: TaskPatch): Promise<UpdateResult> {
   const { from, to } = TRANSITIONS[name];
   return tx.update(Task, { ...where, status: In(from) }, { ...patch, status: to });
@@ -248,7 +228,6 @@ export const ctx = (task: Task) => ({ runId: task.runId, taskId: task.id, agentI
 const lockRun = (tx: EntityManager, id: string) =>
   tx.findOne(Run, { where: { id }, lock: { mode: "pessimistic_write" } });
 
-/** Уведомление уходит слушателям только после коммита. */
 const notify = (tx: EntityManager) => tx.query("SELECT pg_notify($1, '')", [QUEUE_CHANNEL]);
 
 async function persist(tx: EntityManager, task: Task, session: Session, usage?: Usage): Promise<void> {

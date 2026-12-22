@@ -18,7 +18,6 @@ export interface PoolDeps {
   providers: Record<PoolEntry["provider"], LlmProvider>;
 }
 
-/** Пул агентов: каждый слот сам берёт из очереди задачи для своей модели. */
 export class AgentPool {
   #stop = new AbortController();
   #wake = new EventEmitter().setMaxListeners(0);
@@ -33,7 +32,6 @@ export class AgentPool {
     const slots = config.pool.flatMap((entry) =>
       Array.from({ length: entry.count }, (_, i) => ({
         entry,
-        // Имя экземпляра нужно, только если серверов несколько.
         id: `${this.instance === "main" ? "" : `${this.instance}/`}${entry.name}-${i + 1}`,
       })),
     );
@@ -59,7 +57,6 @@ export class AgentPool {
     await log.info("pool.started", `Пул запущен: ${config.pool.map((p) => `${p.name} × ${p.count}`).join(", ")}`);
   }
 
-  /** Незаконченные задачи возвращаются в очередь; сохранённые ходы не пропадут. */
   async stop(): Promise<void> {
     this.#stop.abort();
     this.#wake.emit("wake");
@@ -76,7 +73,6 @@ export class AgentPool {
         if (task) await this.#execute(task, id, entry);
         else await this.#idle();
       } catch (err) {
-        // Сюда попадают сбои самой базы. Задачу, если она осталась за нами, вернёт reapStale.
         console.error(`[${id}]`, errorText(err));
         await this.#idle();
       }
@@ -113,7 +109,6 @@ export class AgentPool {
     }
   }
 
-  /** Ждёт уведомления об очереди; таймаут страхует от пропущенного и ловит отложенные повторы. */
   async #idle(): Promise<void> {
     const timeout = AbortSignal.timeout(this.deps.config.queue.pollIntervalMs);
     const signal = AbortSignal.any([timeout, this.#stop.signal]);
@@ -135,7 +130,6 @@ export class AgentPool {
     }
   }
 
-  /** LISTEN требует постоянного соединения, поэтому живёт вне пула TypeORM. */
   async #listen(): Promise<void> {
     if (this.#stop.signal.aborted) return;
     const client = new pg.Client({ connectionString: this.deps.databaseUrl });

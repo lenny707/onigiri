@@ -6,7 +6,6 @@ import type { TaskStatus } from "../transitions.ts";
 
 export type RunStatus = "running" | "completed" | "failed" | "cancelled";
 
-/** Один запуск пайплайна: задание пользователя и итоговый вывод оркестратора. */
 @Entity("runs")
 export class Run {
   @PrimaryGeneratedColumn("uuid") id: string;
@@ -18,7 +17,6 @@ export class Run {
   @Column("timestamptz", { name: "finished_at", nullable: true }) finishedAt: Date | null;
 }
 
-/** Задача в очереди. И оркестратор, и суб-агенты запускаются только так. */
 @Entity("tasks")
 @Index("tasks_queue_idx", ["model", "priority", "queuedAt"], { where: "status = 'queued'" })
 export class Task {
@@ -34,7 +32,6 @@ export class Task {
   @ManyToOne(() => Task, { onDelete: "CASCADE", nullable: true })
   @JoinColumn({ name: "parent_id", foreignKeyConstraintName: "tasks_parent_fk" }) parent?: Relation<Task> | null;
 
-  /** Вызов spawn_agents, который создал задачу, и её место в этом вызове. */
   @Column("text", { name: "tool_use_id", nullable: true }) toolUseId: string | null;
   @Column("integer", { default: 0 }) position: number;
 
@@ -52,7 +49,6 @@ export class Task {
   @Column("timestamptz", { name: "available_at", default: () => "now()" }) availableAt: Date;
 
   @Column("text", { name: "agent_id", nullable: true }) agentId: string | null;
-  /** Новый на каждый захват: агент, потерявший задачу, не сможет в неё писать. */
   @Column("uuid", { name: "lock_token", nullable: true }) lockToken: string | null;
   @Column("timestamptz", { name: "heartbeat_at", nullable: true }) heartbeatAt: Date | null;
 
@@ -63,12 +59,6 @@ export class Task {
   @Column("timestamptz", { name: "finished_at", nullable: true }) finishedAt: Date | null;
 }
 
-/**
- * Сессия агента: всё, что нужно, чтобы продолжить диалог с того же места.
- * Промпт и инструменты — снимок на момент старта: правка роли или конфига
- * не должна менять уже начатый диалог (API проверяет неизменность истории).
- * Тип json, а не jsonb: jsonb переставляет ключи объектов.
- */
 @Entity("sessions")
 export class Session {
   @PrimaryColumn("uuid", { name: "task_id" }) taskId: string;
@@ -77,14 +67,12 @@ export class Session {
   @Column("text") system: string;
   @Column("json") tools: ToolDef[];
   @Column("json") messages: Message[];
-  /** Ответы на вызовы, отклонённые до паузы; уйдут модели вместе с результатами агентов. */
   @Column("json", { name: "pending_results" }) pendingResults: ToolResult[];
   @Column("integer", { default: 0 }) turns: number;
   @Column("integer", { name: "spawn_rounds", default: 0 }) spawnRounds: number;
   @Column("timestamptz", { name: "updated_at", default: () => "now()" }) updatedAt: Date;
 }
 
-/** Слот пула. */
 @Entity("agents")
 export class Agent {
   @PrimaryColumn("text") id: string;

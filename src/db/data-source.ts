@@ -18,5 +18,4 @@ export function createDataSource(url = process.env.DATABASE_URL || DEFAULT_DATAB
   });
 }
 
-/** Для TypeORM CLI. */
 export default createDataSource();

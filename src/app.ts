@@ -5,6 +5,7 @@ import type { Config } from "./config.ts";
 import { createDataSource } from "./db/data-source.ts";
 import { AnthropicProvider } from "./llm/anthropic.ts";
 import { ClaudeCliProvider } from "./llm/claude-cli.ts";
+import { CodexCliProvider } from "./llm/codex-cli.ts";
 import { MockProvider } from "./llm/mock.ts";
 import { Logger } from "./logger.ts";
 import { AgentPool, type PoolDeps } from "./pool.ts";
@@ -32,11 +33,12 @@ export async function createApp(opts: {
   const log = new Logger(db, opts.quiet);
   const queue = new TaskQueue(db, config, log);
   const runner = new TaskRunner(queue, config, roles, log);
-  const cli = new ClaudeCliProvider();
-  const providers = { "claude-cli": cli, anthropic: new AnthropicProvider(), mock: new MockProvider(), ...opts.providers };
-  if (!opts.providers?.["claude-cli"] && config.pool.some((p) => p.provider === "claude-cli")) {
-    const problem = await cli.problem();
-    if (problem) await log.warn("claude.problem", problem);
+  const cli = { "claude-cli": new ClaudeCliProvider(), "codex-cli": new CodexCliProvider() };
+  const providers = { ...cli, anthropic: new AnthropicProvider(), mock: new MockProvider(), ...opts.providers };
+  for (const name of ["claude-cli", "codex-cli"] as const) {
+    if (opts.providers?.[name] || !config.pool.some((p) => p.provider === name)) continue;
+    const problem = await cli[name].problem();
+    if (problem) await log.warn(`${name}.problem`, problem);
   }
   const pool = new AgentPool({ db, databaseUrl, config, queue, runner, log, providers });
   const api = await createApi({ db, config, roles, queue });

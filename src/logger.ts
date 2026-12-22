@@ -7,7 +7,6 @@ export interface LogContext {
   agentId?: string | null;
 }
 
-/** Пишет операции в таблицу logs и в консоль. Сбой записи лога не должен ронять работу. */
 export class Logger {
   constructor(private db: DataSource, private quiet = false) {}
 
@@ -26,5 +25,4 @@ export class Logger {
 
 export const errorText = (err: unknown) => (err instanceof Error ? err.message || err.name : String(err));
 
-/** Тип text в Postgres не принимает нулевой байт. */
 export const clean = (text: string) => text.replaceAll("\0", "");

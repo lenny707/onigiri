@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Completion, CompletionRequest, LlmProvider, ToolDef } from "./types.ts";
 
-/** Заглушка: проигрывает сценарий «запустить агентов → свести результаты» без обращений к API. */
 export class MockProvider implements LlmProvider {
   constructor(private delayMs = Number(process.env.MOCK_DELAY_MS ?? 3000)) {}
 

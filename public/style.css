@@ -39,9 +39,10 @@ main { gap: 26px; }
 section { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 
-form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+form { display: flex; flex-direction: column; gap: 8px; max-width: 80ch; }
 form label { font-weight: 600; }
-textarea, select { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+textarea, select, input[type="search"] { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+input[type="search"] { width: 100%; font: inherit; color: inherit; }
 textarea { width: 100%; resize: vertical; }
 .form-row { display: flex; gap: 8px; }
 .form-row select { flex: 1; min-width: 0; }

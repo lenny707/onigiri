@@ -5,12 +5,12 @@ const positive = z.number().int().positive();
 
 const PoolEntrySchema = z.strictObject({
   name: z.string().regex(/^[\w.-]+$/),
-  provider: z.enum(["claude-cli", "anthropic", "mock"]),
+  provider: z.enum(["claude-cli", "codex-cli", "anthropic", "mock"]),
   model: z.string().min(1),
   count: positive,
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
-  /** Только для anthropic: передать другой модели запрос, отклонённый классификатором. */
   fallbacks: z.boolean().default(false),
+  subAgentModel: z.string().optional(),
 });
 
 const ConfigSchema = z
@@ -19,9 +19,7 @@ const ConfigSchema = z
     orchestrator: z.strictObject({
       role: z.string(),
       model: z.string(),
-      /** Сколько суб-агентов можно запустить за одну паузу оркестратора. */
       maxSubAgents: positive,
-      /** Сколько раз оркестратор может запускать группы суб-агентов. */
       maxSpawnRounds: positive,
     }),
     subAgents: z.strictObject({ defaultModel: z.string() }),
@@ -35,7 +33,6 @@ const ConfigSchema = z
     }),
     limits: z.strictObject({
       maxTurns: positive,
-      /** Только для anthropic. */
       maxTokens: positive,
     }),
   })
@@ -46,6 +43,9 @@ const ConfigSchema = z
     if (new Set(c.pool.map((p) => p.name)).size !== c.pool.length) fail("pool: имена должны быть уникальны");
     if (!models.includes(c.orchestrator.model)) fail(`orchestrator.model "${c.orchestrator.model}" нет в pool`);
     if (!models.includes(c.subAgents.defaultModel)) fail(`subAgents.defaultModel "${c.subAgents.defaultModel}" нет в pool`);
+    for (const { name, subAgentModel } of c.pool) {
+      if (subAgentModel && !models.includes(subAgentModel)) fail(`pool "${name}": subAgentModel "${subAgentModel}" нет в pool`);
+    }
     if (c.queue.staleAfterMs < c.queue.heartbeatMs * 3) fail("queue.staleAfterMs должен быть хотя бы втрое больше heartbeatMs");
   });
 
