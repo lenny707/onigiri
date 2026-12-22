@@ -3,6 +3,11 @@
 # Если с прошлой успешной проверки ничего не менялось, сразу выходит.
 input=$(cat)
 cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/../..}" || exit 0
+# Агент может работать в worktree этого проекта: тогда проверяем worktree, а не основную копию.
+cwd=$(printf '%s' "$input" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).cwd ?? ""' 2>/dev/null)
+case "$cwd" in
+  "$PWD"/.claude/worktrees/*) cd "$(git -C "$cwd" rev-parse --show-toplevel)" || exit 0 ;;
+esac
 [ -d node_modules ] || { echo '{"systemMessage":"Проверка пропущена: выполните npm install"}'; exit 0; }
 
 stamp=node_modules/.cache/check-ok

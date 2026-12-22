@@ -21,6 +21,32 @@ For development, `npm run dev` (or `npm run dev:mock`) restarts the server when 
 
 In the interface, a session is one run with its tasks and model dialogs. "Новая сессия" opens the form for a new one; the sidebar lists past sessions with search.
 
+## Feature worktrees
+
+Each feature is developed in its own worktree, on a branch named `feature/<slug>`:
+
+```bash
+npm run wt:new -- run-search
+```
+
+This creates `.claude/worktrees/run-search` from local `main`, installs dependencies, creates the database `pipe_wt_run_search`, applies migrations, and adds test runs (completed, failed, and cancelled). The worktree gets its own `.env`: a copy of the main one with a free `PORT` from 3100 and its own `DATABASE_URL`. Run `npm run start:mock` in the printed directory. If the default Postgres is not running, the command starts it in the background and leaves it running. If any step fails, everything created is removed.
+
+To save a screenshot of the running worktree on macOS, optionally with `#<run id>` to open a run:
+
+```bash
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --window-size=1280,900 --virtual-time-budget=3000 --screenshot=/tmp/run-search.png http://127.0.0.1:3100/
+```
+
+To clean up, stop its server and run this from the main checkout:
+
+```bash
+npm run wt:rm -- run-search
+```
+
+It drops the database, removes the worktree, and deletes the branch if it is merged into `main`; an unmerged branch is kept. It refuses to run while the server is up or while there are uncommitted changes; `--force` discards those changes. It is safe to repeat after a partial cleanup. The process from request to merge is described in [CLAUDE.md](../CLAUDE.md).
+
+`npm run db:seed` adds the same test runs to any empty database.
+
 ## Choosing a provider
 
 Pick a model in the run form, where models are grouped by provider, or pass `model` to `POST /api/runs`. `orchestrator.model` in `config.json` is the default. The chosen model runs the orchestrator. Its `subAgentModel` runs the sub-agents, so by default a ChatGPT run stays on ChatGPT and a Claude run stays on Claude. This is a default, not a restriction: the orchestrator can request any model in the pool, and a role with its own `model` keeps it. To forbid mixing, keep only one provider in `pool`.
