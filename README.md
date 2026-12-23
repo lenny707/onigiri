@@ -10,7 +10,7 @@ npm run db
 npm run start:mock
 ```
 
-Open http://127.0.0.1:3000. Migrations create the tables at startup. Without Docker, run `npm run db:local` in a separate terminal. For real models, install and authenticate the CLI of each provider you want to use, then run `npm start`:
+Open http://127.0.0.1:3000. Migrations create the tables at startup. `npm run db` needs [Podman](https://podman.io): it starts the Podman machine if necessary and runs Postgres in the container `pipe-postgres` on port 5433 (`DB_PORT` overrides it), with data in the volume `pipe-pgdata`. Without Podman, run `npm run db:local` in a separate terminal; it uses the same port but keeps its own data in `.pgdata`, so run only one of them. For real models, install and authenticate the CLI of each provider you want to use, then run `npm start`:
 
 - Claude: [Claude Code](https://code.claude.com/docs/en/setup), then `claude auth login`.
 - ChatGPT: [Codex CLI](https://developers.openai.com/codex/cli), then `codex login`.
