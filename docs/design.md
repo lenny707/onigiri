@@ -72,6 +72,13 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 - The Stop hook blocks once per turn; if the journal is still wrong, it only shows a message, so a session cannot loop.
 - Journals live in the main checkout, so they survive `wt:rm`, are visible from every worktree, and never make `main` dirty.
 
+## Backlog
+
+- The status and priority of a task are in its own file, and `npm run backlog` builds the table. A committed table would be a second source and a conflict between parallel branches.
+- `main` changes only through merged pull requests, so it would never show work in progress. The command also reads the backlog of all local worktrees and shows a task as in progress if one of them says so.
+- A journal can grow after it was reviewed. `backlog/sessions.md` therefore stores the time of the reviewed version, and the command lists the journal again when the file is newer.
+- `npm run lint` compares the links between tasks and reviewed sessions in both directions. It cannot check that a journal exists, because journals are not in the repository.
+
 ## Tests
 
 - Each coverage run writes raw data to its own temporary directory: agents run checks in the same checkout at the same time, and a shared directory silently loses results.
