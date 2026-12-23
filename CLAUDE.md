@@ -48,6 +48,7 @@ Do not commit or push directly to `main`. If `gh` is missing or not signed in, s
 | `src/llm/` | model providers behind the `LlmProvider` interface |
 | `src/app.ts` | assembly; the only place that wires concrete providers |
 | `scripts/worktree.ts` | creating and removing a feature worktree and its database |
+| `scripts/podman-db.ts` | starting the development Postgres in a Podman container |
 | `scripts/session-journal.mjs` | session journal hooks: creation, format and freshness checks |
 | `test/unit/`, `test/*.test.ts` | tests without a database and tests with Postgres |
 | `scripts/seed.ts` | test data: runs go through the real queue with a mock model |

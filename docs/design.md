@@ -43,6 +43,12 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 - History search uses the `und-x-icu` collation: the databases created by `db:local` have the `C` locale, where `ILIKE` ignores case only for Latin letters.
 - All text enters the page through text nodes, so model replies cannot become markup.
 
+## Database container
+
+- `npm run db` calls `podman run` directly: `podman compose` delegates to an external provider, often the one from Docker Desktop, which a single container does not justify.
+- Readiness is checked over TCP: during initialization the Postgres image runs a temporary server that listens only on a Unix socket.
+- The port is checked before the container is created, because a database started by `db:local` would otherwise cause an unclear Podman error.
+
 ## Feature worktrees
 
 - Worktrees share one Postgres server and differ by database: a server per worktree would need its own process to be kept alive. The `pipe_wt_` prefix comes from the slug, not from `.env`, so cleanup cannot drop the main database; non-local servers are rejected.
