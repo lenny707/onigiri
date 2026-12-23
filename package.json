@@ -16,6 +16,7 @@
     "db:seed": "tsx scripts/seed.ts",
     "wt:new": "tsx scripts/worktree.ts new",
     "wt:rm": "tsx scripts/worktree.ts rm",
+    "backlog": "node scripts/backlog.mjs",
     "migration:generate": "tsx node_modules/typeorm/cli.js migration:generate -d src/db/data-source.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --type-aware --deny-warnings src test scripts public && node scripts/lint-policy.mjs",

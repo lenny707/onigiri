@@ -82,6 +82,65 @@ test("the policy linter compares imports with the module tables", () => {
   assert.match(lint().stderr, /module tables are missing/);
 });
 
+const link = (id: string) => `[s](../../.claude/sessions/2026-01-01-topic-${id}.md)`;
+const row = (id: string, updated: string, tasks: string) => `| ${link(id).replace("../../", "../")} | ${updated} | ${tasks} |`;
+const task = (status: string, priority: string, rest = "") => `---\nstatus: ${status}\npriority: ${priority}\n---\n# Title ${priority}\n\n## Problem\n\n## Idea\n${rest}`;
+
+test("the policy linter checks the fields and session links of backlog tasks", () => {
+  for (const name of ["src", "test", "scripts", "public"]) mkdirSync(join(root, name));
+  write("src/a.ts", "export {};\n");
+  modules("| `src/` | | | |");
+  write("backlog/harness/good.md", task("todo", "high", `\n## Sessions\n\n- ${link("aaaaaaaa")}: seen\n- ${link("cccccccc")}: not reviewed`));
+  write("backlog/codebase/finished.md", task("done", "low", "\n## Result\n"));
+  write("backlog/sessions.md", [row("aaaaaaaa", "2026-01-01 10:00", "[good](harness/good.md)"), row("bbbbbbbb", "2026-01-01 10:00", "none")].join("\n"));
+  assert.equal(lint().stderr, "");
+
+  write("backlog/other/Bad.md", "text");
+  write("backlog/codebase/finished.md", task("done", "low"));
+  write("backlog/harness/good.md", task("todo", "high", `\n- ${link("bbbbbbbb")}`));
+  write("backlog/sessions.md", [
+    row("aaaaaaaa", "yesterday", "[good](harness/good.md), [gone](harness/gone.md)"),
+    row("bbbbbbbb", "2026-01-01 10:00", "none"),
+    row("bbbbbbbb", "2026-01-01 10:00", "none"),
+  ].join("\n"));
+  const { status, stderr } = lint();
+  assert.equal(status, 1);
+  for (const expected of [
+    "other/Bad.md: move it", "other/Bad.md: status", "other/Bad.md: priority", "other/Bad.md: a title",
+    'finished.md: section "Result" is missing', "good.md: add a link to session aaaaaaaa", "more than one row",
+    "aaaaaaaa needs the time", "gone.md, which does not exist", "row of session bbbbbbbb must link to backlog/harness/good.md",
+  ]) assert.ok(stderr.includes(expected), `${expected}\n${stderr}`);
+});
+
+test("the backlog command sorts tasks, sees work in worktrees and lists sessions to review", () => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, env, stdio: "pipe" });
+  const run = () => spawnSync(process.execPath, [fileOf("scripts/backlog.mjs")], { cwd: root, encoding: "utf8", env });
+  write("backlog/harness/later.md", task("todo", "low"));
+  write("backlog/harness/soon.md", task("todo", "high"));
+  write("backlog/harness/over.md", task("done", "high", "\n## Result\n"));
+  git("add", ".");
+  git("commit", "-qm", "tasks");
+  assert.match(run().stdout, /No session journals/);
+  git("worktree", "add", "-q", "-b", "feature/later", ".claude/worktrees/later");
+  write(".claude/worktrees/later/backlog/harness/later.md", task("in-progress", "low"));
+
+  const at = new Date(2026, 0, 1, 10, 0);
+  for (const id of ["aaaaaaaa", "bbbbbbbb", "cccccccc"]) {
+    write(`.claude/sessions/2026-01-01-topic-${id}.md`, "text");
+    utimesSync(join(root, `.claude/sessions/2026-01-01-topic-${id}.md`), at, at);
+  }
+  write("backlog/sessions.md", [row("aaaaaaaa", "2026-01-01 10:00", "none"), row("bbbbbbbb", "2026-01-01 09:00", "none")].join("\n"));
+  const { stdout, stderr } = run();
+  assert.equal(stderr, "");
+  assert.deepEqual([...stdout.matchAll(/harness\/(\w+)\.md/g)].map(([, name]) => name), ["later", "soon", "over"]);
+  assert.match(stdout, /in-progress \(feature\/later\)/);
+  assert.match(stdout, /Sessions to review: 2\n/);
+  assert.match(stdout, /changed since 2026-01-01 09:00\) .*bbbbbbbb/);
+  assert.match(stdout, /- 2026-01-01 10:00 .*cccccccc/);
+  assert.doesNotMatch(stdout, /aaaaaaaa/);
+});
+
 const directory = () => join(root, ".claude", "sessions");
 const journals = () => readdirSync(directory());
 const journal = (command: string, input: Record<string, unknown> = {}) =>

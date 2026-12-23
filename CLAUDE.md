@@ -15,6 +15,7 @@ If you had to figure out something basic (architecture, startup, tests), write d
 - `npm run start:mock` — start without a model (needs Postgres: `npm run db` or `npm run db:local`).
 - `npm run dev`, `npm run dev:mock` — the same with a restart when code, roles or `.env` change.
 - `npm run wt:new -- <slug>`, `npm run wt:rm -- <slug>` — create and remove a feature worktree together with its database.
+- `npm run backlog` — tasks from `backlog/` by status and priority, and session journals not reviewed yet.
 
 ## Working on a feature
 
