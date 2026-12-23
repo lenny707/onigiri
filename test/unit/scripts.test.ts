@@ -182,7 +182,7 @@ const npmCalls = () => readFileSync(join(root, "npm-calls"), "utf8");
 const withFakeNpm = (cwd: string) => ({ encoding: "utf8" as const, cwd, env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, CLAUDE_PROJECT_DIR: root } });
 
 test("the Stop hook checks the checkout where the agent works and skips an unchanged one", () => {
-  const stop = (input: object) => spawnSync("bash", [fileOf(".claude/hooks/check.sh")], { ...withFakeNpm(root), input: JSON.stringify(input) });
+  const stop = (input: object) => spawnSync("bash", [fileOf("scripts/stop-check.sh")], { ...withFakeNpm(root), input: JSON.stringify(input) });
   write("src/index.ts", "");
   assert.match(stop({ cwd: root }).stdout, /npm install/);
 

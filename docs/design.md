@@ -55,7 +55,7 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 - Test data goes through the real queue with the mock provider, so it follows schema and session format changes without separate fixtures. All seeded runs are finished: otherwise `npm start` would spend a subscription on them.
 - Pull requests are merged with a merge commit, not squashed: `wt:rm` recognizes a merged branch by its commits being in `main`. `gh pr merge --delete-branch` is not used because the branch is still checked out in the worktree. `--match-head-commit` ensures that exactly the approved commit is merged.
 - Dependencies are installed separately, so a branch can change them without affecting the main checkout.
-- The Stop hook checks the checkout the agent is working in, taken from `cwd` in the hook input.
+- The Stop hook (`scripts/stop-check.sh`) checks the checkout the agent is working in, taken from `cwd` in the hook input. It skips the check if nothing changed since the last successful one; the time is taken before the check starts, so edits made during it are not lost. It blocks once per turn, so a session cannot loop.
 
 ## Session journals
 
