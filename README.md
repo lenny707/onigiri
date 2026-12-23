@@ -17,7 +17,7 @@ Open http://127.0.0.1:3000. Migrations create the tables at startup. `npm run db
 
 The local CLIs use your subscriptions. If a CLI chosen in the config is missing or signed out, the server still starts and logs a warning.
 
-For development, `npm run dev` (or `npm run dev:mock`) restarts the server when source files, `roles/*.md`, or `.env` change; unfinished tasks return to the queue. Files in `public/` need only a page reload.
+For development, `npm run dev` (or `npm run dev:mock`) restarts the server when source files, `public/`, `roles/*.md`, or `.env` change; unfinished tasks return to the queue. Reload the page after a change in `public/`. A server started with `npm start` or `npm run start:mock` keeps both its code and its interface until you restart it, also after `git pull`.
 
 In the interface, a session is one run with its tasks and model dialogs. "New session" opens the form for a new one; the sidebar lists past sessions with search.
 

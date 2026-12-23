@@ -12,7 +12,7 @@ Requests come in through `http`, agents take work through `agents`, and both mee
 |---|---|---|---|
 | `src/main.ts` | process: environment, start, stop | `src/app.ts`, `src/db/`, `src/roles/`, `src/shared/` | |
 | `src/app.ts` | assembly; the only place that creates concrete model providers | `src/agents/`, `src/config/`, `src/db/`, `src/http/`, `src/llm/`, `src/log/`, `src/queue/`, `src/roles/`, `src/shared/` | |
-| `src/http/` | HTTP server; `routes/` has one file per resource with its input schemas | `src/config/`, `src/db/`, `src/queue/`, `src/roles/`, `src/shared/` | |
+| `src/http/` | HTTP server; `routes/` has one file per resource with its input schemas, `interface.ts` serves `public/` | `src/config/`, `src/db/`, `src/queue/`, `src/roles/`, `src/shared/` | |
 | `src/agents/` | execution: `pool.ts` has slots, heartbeat and retries, `runner.ts` the loop of one task, `tools.ts` the policies without I/O | `src/config/`, `src/db/`, `src/llm/types.ts`, `src/queue/`, `src/roles/`, `src/shared/` | `src/log/` |
 | `src/queue/` | `queue.ts` has the queue transactions and is the only place that changes statuses, `transitions.ts` the table of transitions | `src/db/`, `src/shared/` | `src/config/`, `src/log/` |
 | `src/roles/` | agent roles: loading and validation | | `src/config/` |
