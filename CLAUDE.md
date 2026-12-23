@@ -14,25 +14,31 @@ If you had to figure out something basic (architecture, startup, tests), write d
 - `npm run lint`, `npm run typecheck`, `npm run test:unit`, `npm run test:integration`, `npx tsx --test test/pipeline.test.ts` — separately. `git commit` runs the first three.
 - `npm run start:mock` — start without a model (needs Postgres: `npm run db` or `npm run db:local`).
 - `npm run dev`, `npm run dev:mock` — the same with a restart when code, roles or `.env` change.
-- `npm run wt:new -- <slug>`, `npm run wt:rm -- <slug>` — create and remove a feature worktree together with its database.
+- `npm run wt:new -- <type>/<slug>`, `npm run wt:rm -- <type>/<slug>` — create and remove a feature worktree together with its database.
 - `npm run backlog` — tasks from `backlog/` by status and priority, and session journals not reviewed yet.
 
 ## Working on a feature
 
-Every request for a new feature is done in its own worktree and its own branch. Questions, reviews and edits to a feature already in progress do not need a new worktree.
+Every new feature, fix or other change to the repository is done in its own worktree and its own branch: GitHub accepts changes to `main` and `stage` only through a PR. Questions, reviews and edits to work already in progress do not need a new worktree.
 
-Branch template: `feature/<slug>`, where `<slug>` is 2–4 English words joined by hyphens, for example `feature/run-search`. `wt:new` checks it.
+Branch template: `<type>/<slug>`, where `<slug>` is 2–4 English words joined by hyphens, for example `feature/run-search`. `wt:new` and a GitHub ruleset check it. Types:
 
-1. **Create.** From the main checkout on `main`: `git pull --ff-only`, then `npm run wt:new -- <slug>`. The command creates `.claude/worktrees/<slug>` from `main`, installs dependencies, creates a temporary database with migrations and test data, and prints the address. If it warns about uncommitted changes and the feature relies on them, stop and ask the user.
+- `feature` — new behavior of the application;
+- `fix` — a bug fix;
+- `harness` — agent instructions, hooks, skills, scripts, CI;
+- `docs` — documentation only;
+- `refactor` — a change of structure without a change of behavior.
+
+1. **Create.** From the main checkout on `main`: `git pull --ff-only`, then `npm run wt:new -- <type>/<slug>`. The command creates `.claude/worktrees/<slug>` from `main`, installs dependencies, creates a temporary database with migrations and test data, and prints the address. If it warns about uncommitted changes and the feature relies on them, stop and ask the user.
 2. **Work only in the worktree.** Move into it (`EnterWorktree` with `path`, if the tool exists). Server: `npm run start:mock` in the background from the worktree folder; the port comes from its `.env`.
 3. **Check and commit.** `npm run check` passes in the worktree, and the changes are committed to the feature branch.
 4. **Show proof** in the session:
    - interface — a screenshot of the changed screen from the running worktree, attached as a file (`SendUserFile`, if available); how to take one is described in [docs/development.md](docs/development.md#feature-worktrees);
    - everything else — output that shows the new behavior: a test, an API response, a log or a database query. "The checks passed" alone is not enough.
-5. **Open a PR.** `git push -u origin feature/<slug>` (the hook runs the full check), then `gh pr create --base main` with a description: problem, solution, verification. No secrets or personal data. Wait for CI: `gh pr checks <number> --watch`. Fix a failed check in the same worktree.
+5. **Open a PR.** `git push -u origin <type>/<slug>` (the hook runs the full check), then `gh pr create --base main` with a description in the format of [.claude/rules/pull-requests.md](.claude/rules/pull-requests.md). No secrets or personal data. Wait for CI: `gh pr checks <number> --watch`. Fix a failed check in the same worktree.
 6. **Ask for confirmation** to merge, giving the PR link, the proof and the CI state. Do not merge without an explicit yes. After comments or new commits, repeat steps 3–6: an earlier yes does not cover them.
 7. **Merge.** `gh pr merge <number> --merge --match-head-commit <sha of the approved commit>`, only with green CI. Do not use `--admin`, `--squash`, `--delete-branch` or force-push. On a conflict, merge `origin/main` into the feature branch and return to step 3.
-8. **Clean up.** Only after the merge: stop your server, return to the main checkout (`ExitWorktree` with `keep`), run `git pull --ff-only`, `npm run wt:rm -- <slug>` and `git push origin --delete feature/<slug>`. `--force` deletes uncommitted changes, so use it only when the user asks for it directly.
+8. **Clean up.** Only after the merge: stop your server, return to the main checkout (`ExitWorktree` with `keep`), run `git pull --ff-only`, `npm run wt:rm -- <type>/<slug>` and `git push origin --delete <type>/<slug>`. `--force` deletes uncommitted changes, so use it only when the user asks for it directly.
 
 Do not commit or push directly to `main`. If `gh` is missing or not signed in, stop at step 5 and tell the user.
 

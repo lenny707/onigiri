@@ -11,6 +11,14 @@ The user states what should hold. Choose how to make it hold, and build it. Do n
 
 Search `CLAUDE.md`, `.claude/`, `.oxlintrc.json`, `scripts/policies/`, `docs/architecture.md`, `.githooks/` and `test/` for the same topic. Extend or replace what is there: two sources for one rule drift apart. If the rule already holds, show where and stop.
 
+Then read the rules next to the new one and ask what it changes for them:
+
+- **Outdated or contradicting**: an old rule that the new one makes wrong, redundant or weaker. Update or delete it in the same change.
+- **Incomplete**: an old rule, script or document that should now mention the new case, for example a list of allowed values.
+- **Missing**: something the new rule needs in order to work, or a neighboring case the user probably did not think of. Add it if the rule does not work without it; otherwise propose it.
+
+Also compare the wording of the user with their goal. If another rule reaches the goal better, propose it with the reason before creating anything.
+
 ## 2. Choose the mechanism
 
 Take the first row that fits. Text only asks the model, while code guarantees the result, so whatever a program can check goes into code.
@@ -18,7 +26,8 @@ Take the first row that fits. Text only asks the model, while code guarantees th
 | The rule | Mechanism | Where |
 |---|---|---|
 | Limits or instructs the agents of the pool, not the agents developing this repository | code or config for a limit, role text for a request | `src/agents/tools.ts`, config versions, `roles/*.md` |
-| Is a personal preference of the user, not a matter of this project | memory | the agent's memory, not the repository |
+| Is a personal preference of the user for all projects | global instructions | `~/.claude/CLAUDE.md`, only when the user asks for a global rule |
+| Is a personal preference of the user in this project only | memory | the agent's memory, not the repository |
 | Can be checked in the files of the repository | linter rule, policy check, module table or test | `.oxlintrc.json`, `scripts/policies/`, `docs/architecture.md`, `test/` |
 | Forbids a command, tool or file outright | permission `deny` | `.claude/settings.json` |
 | Must happen or be checked at a moment of the session: before a tool call, after an edit, at the end of a turn | hook | a script in `scripts/`, registered in `.claude/settings.json` |
@@ -32,7 +41,7 @@ If a rule has parts of different kinds, split it: for example, a linter check fo
 
 ## 3. Create it
 
-Follow "Working on a feature" in `CLAUDE.md`: a worktree, a PR, a merge only after confirmation. Memory needs none of this.
+Follow "Working on a feature" in `CLAUDE.md`: a worktree, a PR, a merge only after confirmation. The branch type is usually `harness`. Memory and global instructions need none of this.
 
 - **Check, hook or script**: write a test that fails without it. The error message says what to do instead. If existing files violate the rule, fix them in the same change; if there are too many, tell the user before going on.
 - **Hook**: keep it fast, exit silently when it does not apply, and make sure it cannot block a session in a loop. Test it with `spawnSync` as in `test/unit/scripts.test.ts`.
@@ -45,4 +54,4 @@ Loosening a check, permission or hook is not a rule to add silently: name what s
 
 ## 4. Prove and report
 
-Show the mechanism working: a violation that is caught and a correct case that passes. For a rule file, skill or subagent, try a request where it must apply and one where it must not. Then tell the user what was created, why in this form, and what it cannot catch.
+Show the mechanism working: a violation that is caught and a correct case that passes. For a rule file, skill or subagent, try a request where it must apply and one where it must not. Then tell the user what was created, why in this form, and what it cannot catch. List the older rules you changed, and what you propose to change or add but did not, with one recommendation. If the review of neighboring rules found nothing, say so.

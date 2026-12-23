@@ -29,6 +29,7 @@ Rules and skills are requests to the model. Only hooks and lint checks enforce s
 - [git-language](../.claude/rules/git-language.md), [repository-language](../.claude/rules/repository-language.md): English in the repository and on GitHub
 - [harness](../.claude/rules/harness.md): how to add to this list and how to summarize such changes
 - [naming](../.claude/rules/naming.md): equal parameters have equal names
+- [pull-requests](../.claude/rules/pull-requests.md): sections and length of a PR description, comparison with the diff, notes on surprising lines
 - [tests](../.claude/rules/tests.md): which tests to write, how to prove them, what to do with slow ones
 
 ### Skills
