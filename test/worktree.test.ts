@@ -16,7 +16,7 @@ const script = (name: string) => fileURLToPath(new URL(`../scripts/${name}.ts`, 
 const tsx = import.meta.resolve("tsx");
 
 const tag = `test-${randomBytes(4).toString("hex")}`;
-const [runSearch, darkTheme, keepWork, broken] = ["run-search", "dark-theme", "keep-work", "broken"].map((name) => `${tag}-${name}`) as [string, string, string, string];
+const [runSearch, darkTheme, keepWork, leaseFix, broken] = ["run-search", "dark-theme", "keep-work", "lease-fix", "broken"].map((name) => `${tag}-${name}`) as [string, string, string, string, string];
 const databaseOf = (slug: string) => `pipe_wt_${slug.replaceAll("-", "_")}`;
 
 let pg: Awaited<ReturnType<typeof openPostgres>>;
@@ -24,6 +24,7 @@ let repo: string;
 let databaseUrl: string;
 
 const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+const branchesOf = (slug: string) => git("for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n").filter((name) => name.endsWith(`/${slug}`));
 const commit = (dir: string, message: string) => {
   execFileSync("git", ["-C", dir, "add", "-A"]);
   execFileSync("git", ["-C", dir, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", message]);
@@ -100,6 +101,25 @@ test("cleanup does not lose uncommitted or unmerged work and does not touch a ru
   assert.equal(git("show", `feature/${keepWork}:feature.txt`), "work");
   assert.deepEqual(await databases(), []);
   await assert.rejects(worktree("new", keepWork), /already exists/);
+});
+
+test("a branch gets the requested type, and its slug belongs to one branch only", async () => {
+  await assert.rejects(worktree("new", `hotfix/${leaseFix}`), /branch type "hotfix" is not valid: use one of feature, fix, harness, docs, refactor/);
+  await assert.rejects(worktree("new", `fix/a/${leaseFix}`), /is not valid/);
+  await worktree("new", `fix/${leaseFix}`);
+  assert.deepEqual(branchesOf(leaseFix), [`fix/${leaseFix}`]);
+  assert.deepEqual(await databases(), [databaseOf(leaseFix)]);
+
+  await assert.rejects(worktree("rm", `docs/${leaseFix}`), /There is no branch docs/);
+  assert.equal(existsSync(pathOf(leaseFix)), true);
+  await worktree("rm", leaseFix);
+  assert.deepEqual(branchesOf(leaseFix), []);
+  assert.deepEqual(await databases(), []);
+
+  git("branch", `docs/${leaseFix}`);
+  await assert.rejects(worktree("new", `fix/${leaseFix}`), /Branch docs.* already exists/);
+  await worktree("rm", `docs/${leaseFix}`);
+  assert.deepEqual(branchesOf(leaseFix), []);
 });
 
 test("a failed creation leaves nothing behind", async () => {

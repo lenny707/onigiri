@@ -26,8 +26,10 @@ In the interface, a session is one run with its tasks and model dialogs. "New se
 Features are developed in separate worktrees. The process, from branch to merge, is described in [CLAUDE.md](CLAUDE.md#working-on-a-feature); this section covers the commands.
 
 ```bash
-npm run wt:new -- run-search
+npm run wt:new -- feature/run-search
 ```
+
+The branch type is `feature`, `fix`, `harness`, `docs` or `refactor`; without a type it is `feature`. The folder and the database are named after the slug alone, so a slug can belong to only one branch.
 
 This creates `.claude/worktrees/run-search` from local `main`, installs dependencies, creates the database `pipe_wt_run_search`, applies migrations, and adds test runs (completed, failed, and cancelled). The worktree gets its own `.env`: a copy of the main one with a free `PORT` from 3100 and its own `DATABASE_URL`. Run `npm run start:mock` in the printed directory. If the default Postgres is not running, the command starts it in the background and leaves it running. If any step fails, everything created is removed.
 
@@ -40,7 +42,7 @@ To save a screenshot of the running worktree on macOS, optionally with `#<run id
 To clean up, stop its server and run this from the main checkout:
 
 ```bash
-npm run wt:rm -- run-search
+npm run wt:rm -- feature/run-search
 ```
 
 It drops the database, removes the worktree, and deletes the branch if it is merged into `main`; an unmerged branch is kept. It refuses to run while the server is up or while there are uncommitted changes; `--force` discards those changes. It is safe to repeat after a partial cleanup. Update local `main` first (`git pull --ff-only`), otherwise a branch merged on GitHub still looks unmerged.

@@ -9,8 +9,10 @@ import { git, gitSucceeds } from "./lib/git.ts";
 import { isListening } from "./lib/ports.ts";
 import { localDatabaseUrl, openServer } from "./lib/postgres.ts";
 
-const USAGE = "Usage: npm run wt:new -- <slug> | npm run wt:rm -- <slug> [--force]";
+const USAGE = "Usage: npm run wt:new -- [<type>/]<slug> | npm run wt:rm -- [<type>/]<slug> [--force]";
 const BASE_BRANCH = "main";
+const BRANCH_TYPES = ["feature", "fix", "harness", "docs", "refactor"];
+const DEFAULT_TYPE = "feature";
 const SLUG = /^[a-z][a-z\d]*(-[a-z\d]+)*$/;
 const MAX_SLUG_LENGTH = 40;
 const FIRST_PORT = 3100;
@@ -21,12 +23,22 @@ const mainRoot = dirname(git("rev-parse", "--path-format=absolute", "--git-commo
 const worktreesDir = join(mainRoot, ".claude", "worktrees");
 const serverUrl = process.env.DATABASE_URL || readEnv(mainRoot).DATABASE_URL || DEFAULT_DATABASE_URL;
 
-function describe(slug: string) {
+function describe(name: string) {
+  const separator = name.indexOf("/");
+  const type = separator < 0 ? null : name.slice(0, separator);
+  const slug = name.slice(separator + 1);
+  if (type !== null && !BRANCH_TYPES.includes(type)) {
+    throw new Error(`The branch type "${type}" is not valid: use one of ${BRANCH_TYPES.join(", ")}`);
+  }
   if (!SLUG.test(slug) || slug.length > MAX_SLUG_LENGTH) {
     throw new Error(`The name "${slug}" is not valid: use Latin words joined by hyphens, up to ${MAX_SLUG_LENGTH} characters, for example run-search`);
   }
   const database = `pipe_wt_${slug.replaceAll("-", "_")}`;
-  return { path: join(worktreesDir, slug), branch: `feature/${slug}`, database, databaseUrl: localDatabaseUrl(serverUrl, database) };
+  return { type, slug, path: join(worktreesDir, slug), database, databaseUrl: localDatabaseUrl(serverUrl, database) };
+}
+
+function branchesOf(slug: string): string[] {
+  return BRANCH_TYPES.map((type) => `${type}/${slug}`).filter((branch) => gitSucceeds("show-ref", "--verify", "--quiet", `refs/heads/${branch}`));
 }
 
 function assignedPort(path: string): number | null {
@@ -48,10 +60,12 @@ function writeEnv(path: string, port: number, databaseUrl: string): void {
   writeFileSync(join(path, ".env"), `${[...own, ...inherited].join("\n").trimEnd()}\n`, { mode: 0o600 });
 }
 
-async function create(slug: string): Promise<void> {
-  const { path, branch, database, databaseUrl } = describe(slug);
+async function create(name: string): Promise<void> {
+  const { type, slug, path, database, databaseUrl } = describe(name);
+  const branch = `${type ?? DEFAULT_TYPE}/${slug}`;
   if (existsSync(path)) throw new Error(`Worktree already exists: ${path}`);
-  if (gitSucceeds("show-ref", "--verify", "--quiet", `refs/heads/${branch}`)) throw new Error(`Branch ${branch} already exists`);
+  const [taken] = branchesOf(slug);
+  if (taken) throw new Error(`Branch ${taken} already exists`);
   if (git("-C", mainRoot, "status", "--porcelain")) {
     console.warn(`Warning: the main checkout has uncommitted changes, they will not be in the worktree (it is based on ${BASE_BRANCH}).`);
   }
@@ -97,8 +111,13 @@ async function create(slug: string): Promise<void> {
   }
 }
 
-async function remove(slug: string, force: boolean): Promise<void> {
-  const { path, branch, database } = describe(slug);
+async function remove(name: string, force: boolean): Promise<void> {
+  const { type, slug, path, database } = describe(name);
+  const found = branchesOf(slug);
+  if (type && found.length > 0 && !found.includes(`${type}/${slug}`)) {
+    throw new Error(`There is no branch ${type}/${slug}, but there is ${found.join(", ")}`);
+  }
+  const branches = type ? found.filter((branch) => branch === `${type}/${slug}`) : found;
   const exists = existsSync(path);
   if (exists) {
     const target = realpathSync(path);
@@ -122,21 +141,22 @@ async function remove(slug: string, force: boolean): Promise<void> {
   git("worktree", "prune");
   console.log(`Removed worktree ${path} and database ${database}`);
 
-  if (!gitSucceeds("show-ref", "--verify", "--quiet", `refs/heads/${branch}`)) return;
-  if (gitSucceeds("merge-base", "--is-ancestor", branch, BASE_BRANCH)) {
-    git("branch", "-D", branch);
-    console.log(`Branch ${branch} is merged into ${BASE_BRANCH} and has been deleted`);
-  } else {
-    console.log(`Branch ${branch} is not merged into ${BASE_BRANCH}, keeping it`);
+  for (const branch of branches) {
+    if (gitSucceeds("merge-base", "--is-ancestor", branch, BASE_BRANCH)) {
+      git("branch", "-D", branch);
+      console.log(`Branch ${branch} is merged into ${BASE_BRANCH} and has been deleted`);
+    } else {
+      console.log(`Branch ${branch} is not merged into ${BASE_BRANCH}, keeping it`);
+    }
   }
 }
 
 try {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { force: { type: "boolean", default: false } } });
-  const [command, slug, ...extra] = positionals;
-  if (!slug || extra.length > 0) throw new Error(USAGE);
-  if (command === "new") await create(slug);
-  else if (command === "rm") await remove(slug, values.force);
+  const [command, name, ...extra] = positionals;
+  if (!name || extra.length > 0) throw new Error(USAGE);
+  if (command === "new") await create(name);
+  else if (command === "rm") await remove(name, values.force);
   else throw new Error(USAGE);
 } catch (err) {
   console.error(errorText(err));
