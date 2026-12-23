@@ -4,7 +4,7 @@ A tool, not a business application: an orchestrator and sub-agents work through 
 
 ## You are one in a line of agents
 
-Other agents worked on this project before you, and others will come after you. Every session keeps a journal in `.claude/sessions/`: a hook gives its path and format at startup, and the Stop hook does not let you finish with an outdated journal. Update it before your last message.
+Other agents worked on this project before you, and others will come after you. Every session keeps a journal in `.claude/sessions/`: a hook gives its name and format at startup, you create the file once there is work to describe, and the Stop hook does not let you finish with an outdated journal. Update it before your last message.
 
 If you had to figure out something basic (architecture, startup, tests), write down in "What to improve" what was missing: a document, a script, a test, a tool. Before an unfamiliar task, look for past experience: `grep -il "<tag>" .claude/sessions/*.md` in the main checkout.
 
@@ -53,7 +53,7 @@ Before adding, moving or splitting code, read [docs/architecture.md](docs/archit
 4. A finished run has no active tasks, and a running one has an active root task.
 5. Transitions within a run lock the `runs` row first (exceptions: `claim` and `release`).
 6. Session history is immutable: the prompt, tools and messages come from `sessions`, not from the current files.
-7. A config version is immutable, and a run pins it on creation. Only agents of that version execute its tasks, with its timings, limits and retries; `current` is used only for new runs.
+7. A config version is immutable, and a run pins it on creation. Only agents of that version execute its tasks, with its models, spawn limits and timings; `current` is used only for new runs.
 
 Items 1–4 are checked by `test/invariants.test.ts` on random sequences. On failure it prints `SEED=…`; to repeat: `SEED=17 npx tsx --test test/invariants.test.ts`.
 

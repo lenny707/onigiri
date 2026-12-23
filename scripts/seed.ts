@@ -22,7 +22,7 @@ const provider: LlmProvider = {
 const app = await createApp({
   roles: loadRoles(),
   databaseUrl: process.env.DATABASE_URL || DEFAULT_DATABASE_URL,
-  providers: { "claude-cli": provider, "codex-cli": provider, anthropic: provider, mock: provider },
+  providers: { "claude-cli": provider, "codex-cli": provider },
   quiet: true,
 });
 const { role, model } = app.configs.current.config.orchestrator;

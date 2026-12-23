@@ -50,6 +50,8 @@ const ISOLATION_ARGS = [
 
 const PERMANENT_ERROR = /not logged in|sign in|log in|unauthorized|\b40[013]\b|usage limit|not supported|invalid_request|invalid_json_schema/i;
 
+export const CODEX_MODELS = ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-luna"];
+
 export class CodexCliProvider implements LlmProvider {
   constructor(private env: NodeJS.ProcessEnv = codexEnv(process.env), private bin = process.env.CODEX_BIN || "codex") {}
 
@@ -76,6 +78,17 @@ export class CodexCliProvider implements LlmProvider {
       return { ...(spawnTool ? decisionReply(parseDecision(text)) : textReply(text)), ...usage };
     } finally {
       if (schemaFile) await rm(schemaFile, { force: true });
+    }
+  }
+
+  async models(): Promise<string[]> {
+    try {
+      const { stdout } = await this.#exec(["debug", "models"], "", AbortSignal.timeout(10_000));
+      const { models } = JSON.parse(stdout) as { models: { slug: string; visibility: string }[] };
+      const listed = models.filter((m) => m.visibility === "list").map((m) => m.slug);
+      return listed.length > 0 ? listed : CODEX_MODELS;
+    } catch {
+      return CODEX_MODELS;
     }
   }
 

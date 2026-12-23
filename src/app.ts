@@ -2,11 +2,10 @@ import type { FastifyInstance } from "fastify";
 import type { DataSource } from "typeorm";
 import { createApi } from "./http/server.ts";
 import { ConfigStore } from "./config/store.ts";
-import type { PoolConfig } from "./config/schema.ts";
+import { PROVIDERS, type PoolConfig } from "./config/schema.ts";
 import { createDataSource } from "./db/data-source.ts";
-import { AnthropicProvider } from "./llm/anthropic.ts";
-import { ClaudeCliProvider } from "./llm/claude-cli.ts";
-import { CodexCliProvider } from "./llm/codex-cli.ts";
+import { CLAUDE_MODELS, ClaudeCliProvider } from "./llm/claude-cli.ts";
+import { CODEX_MODELS, CodexCliProvider } from "./llm/codex-cli.ts";
 import { MockProvider } from "./llm/mock.ts";
 import { Logger } from "./log/logger.ts";
 import { errorText } from "./shared/text.ts";
@@ -47,22 +46,25 @@ export async function createApp(opts: {
   const cli = { "claude-cli": new ClaudeCliProvider(), "codex-cli": new CodexCliProvider() };
   const stub = new MockProvider();
   const providers = {
-    ...(mock ? { "claude-cli": stub, "codex-cli": stub, anthropic: stub } : { ...cli, anthropic: new AnthropicProvider() }),
-    mock: stub,
+    ...(mock ? { "claude-cli": stub, "codex-cli": stub } : cli),
     ...opts.providers,
   };
   const checked = new Set<string>();
-  const checkProviders = async ({ pool: entries }: PoolConfig) => {
-    for (const name of ["claude-cli", "codex-cli"] as const) {
-      if (mock || opts.providers?.[name] || checked.has(name) || !entries.some((p) => p.provider === name)) continue;
+  const checkProviders = async ({ orchestrator, subAgents }: PoolConfig) => {
+    for (const name of PROVIDERS) {
+      if (mock || opts.providers?.[name] || checked.has(name) || ![orchestrator.provider, subAgents.provider].includes(name)) continue;
       checked.add(name);
       const problem = await cli[name].problem();
       if (problem) await log.warn(`${name}.problem`, problem);
     }
   };
+  const listModels = async () => ({
+    "claude-cli": mock ? CLAUDE_MODELS : await cli["claude-cli"].models(),
+    "codex-cli": mock ? CODEX_MODELS : await cli["codex-cli"].models(),
+  });
   await checkProviders(configs.current.config);
   const pool = new AgentPool({ db, databaseUrl, configs, queue, runner, log, providers });
-  const api = await createApi({ db, configs, roles, queue, mock, onConfigSaved: checkProviders });
+  const api = await createApi({ db, configs, roles, queue, mock, listModels, onConfigSaved: checkProviders });
   return {
     db,
     configs,

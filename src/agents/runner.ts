@@ -1,4 +1,4 @@
-import type { PoolConfig, PoolEntry } from "../config/schema.ts";
+import type { ModelSettings, PoolConfig } from "../config/schema.ts";
 import { Session } from "../db/entities.ts";
 import type { Logger } from "../log/logger.ts";
 import { FatalError, type ContentBlock, type LlmProvider, type ToolUse } from "../llm/types.ts";
@@ -6,23 +6,24 @@ import { ctx, type ClaimedTask, type TaskQueue } from "../queue/queue.ts";
 import type { Roles } from "../roles/roles.ts";
 import { buildTools, collectResults, planSpawn } from "./tools.ts";
 
+const MAX_TURNS = 20;
+
 const toolUses = (content: ContentBlock[]) => content.filter((b): b is ToolUse => b.type === "tool_use");
 const textOf = (content: ContentBlock[]) => content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
 
 export class TaskRunner {
   constructor(private queue: TaskQueue, private roles: Roles, private log: Logger) {}
 
-  async run(task: ClaimedTask, config: PoolConfig, agent: PoolEntry, llm: LlmProvider, signal: AbortSignal): Promise<void> {
+  async run(task: ClaimedTask, config: PoolConfig, agent: ModelSettings, llm: LlmProvider, signal: AbortSignal): Promise<void> {
     const role = this.roles.get(task.role);
     if (!role) throw new FatalError(`Role "${task.role}" is not defined in roles/`);
 
     const session = await this.#openSession(task, config);
 
-    while (session.turns < config.limits.maxTurns) {
+    while (session.turns < MAX_TURNS) {
       signal.throwIfAborted();
       const reply = await llm.complete({
         agent,
-        maxTokens: config.limits.maxTokens,
         system: session.system,
         tools: session.tools,
         messages: session.messages,
@@ -55,7 +56,6 @@ export class TaskRunner {
         roles: this.roles,
         config,
         role,
-        agent,
         spawnRounds: session.spawnRounds,
       });
       for (const r of rejected) await this.log.warn("tool.rejected", r.content as string, ctx(task));
@@ -74,7 +74,7 @@ export class TaskRunner {
       session.messages.push({ role: "user", content: collectResults(calls, [], rejected) });
       await this.queue.saveProgress(task, session, usage);
     }
-    throw new FatalError(`Turn limit exceeded: ${config.limits.maxTurns}`);
+    throw new FatalError(`Turn limit exceeded: ${MAX_TURNS}`);
   }
 
   async #openSession(task: ClaimedTask, config: PoolConfig): Promise<Session> {

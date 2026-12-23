@@ -8,9 +8,11 @@ import { ACTIVE_STATUSES, TRANSITIONS, type Transition } from "./transitions.ts"
 
 export const QUEUE_CHANNEL = "pipe_queue";
 const RESUMED_PRIORITY = 10;
+const MAX_ATTEMPTS = 3;
 
 export type ClaimedTask = Task & { lockToken: string; agentId: string };
 export type NewSubTask = Pick<Task, "role" | "model" | "title" | "prompt" | "toolUseId" | "position">;
+export type AgentKind = "orchestrator" | "sub-agent";
 export interface Usage {
   inputTokens: number;
   outputTokens: number;
@@ -38,11 +40,12 @@ export class TaskQueue {
     return ids;
   }
 
-  async claim(agentId: string, model: string, configVersion = this.configs.current.version): Promise<ClaimedTask | null> {
+  async claim(agentId: string, kind: AgentKind, configVersion = this.configs.current.version): Promise<ClaimedTask | null> {
     return this.db.transaction(async (tx) => {
       const task = await tx
         .createQueryBuilder(Task, "t")
-        .where("t.status = 'queued' AND t.model = :model AND t.availableAt <= now()", { model })
+        .where("t.status = 'queued' AND t.availableAt <= now()")
+        .andWhere(kind === "orchestrator" ? "t.parentId IS NULL" : "t.parentId IS NOT NULL")
         .andWhere("t.run_id IN (SELECT id FROM runs WHERE config_version = :configVersion)", { configVersion })
         .orderBy("t.priority", "DESC")
         .addOrderBy("t.queuedAt", "ASC")
@@ -116,8 +119,8 @@ export class TaskQueue {
         throw err;
       });
       if (!current) return "lost";
-      const { maxAttempts, retryDelayMs } = (await this.configs.forRun(task.runId, tx)).queue;
-      if (retryable && current.attempts < maxAttempts) {
+      const { retryDelayMs } = (await this.configs.forRun(task.runId, tx)).queue;
+      if (retryable && current.attempts < MAX_ATTEMPTS) {
         const delay = retryDelayMs * 2 ** (current.attempts - 1);
         await move(tx, "retry", { id: task.id }, {
           error: clean(error),
@@ -184,15 +187,6 @@ export class TaskQueue {
       .orderBy("version", "DESC")
       .getRawMany<{ version: number }>();
     return rows.map((r) => r.version);
-  }
-
-  async orphanedModels(models: string[]): Promise<string[]> {
-    const rows = await this.db
-      .createQueryBuilder(Task, "t")
-      .select("DISTINCT t.model", "model")
-      .where("t.status = 'queued' AND t.model NOT IN (:...models)", { models })
-      .getRawMany<{ model: string }>();
-    return rows.map((r) => r.model);
   }
 
   async #lockOwned(tx: EntityManager, task: ClaimedTask): Promise<Task> {

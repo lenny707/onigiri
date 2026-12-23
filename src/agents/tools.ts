@@ -1,9 +1,9 @@
 import { z } from "zod";
-import type { PoolConfig, PoolEntry } from "../config/schema.ts";
+import type { PoolConfig } from "../config/schema.ts";
 import type { Task } from "../db/entities.ts";
 import type { ToolDef, ToolResult, ToolUse } from "../llm/types.ts";
 import type { NewSubTask } from "../queue/queue.ts";
-import { subAgentModel, type Role, type Roles } from "../roles/roles.ts";
+import type { Role, Roles } from "../roles/roles.ts";
 
 const SpawnInput = z.object({
   agents: z
@@ -12,7 +12,6 @@ const SpawnInput = z.object({
         role: z.string(),
         title: z.string().min(1),
         task: z.string().min(1),
-        model: z.string().optional(),
       }),
     )
     .min(1),
@@ -26,7 +25,7 @@ export function buildTools(role: Role, roles: Roles, config: PoolConfig): ToolDe
       return { type: "web_search_20260318", name: "web_search", max_uses: 8, allowed_callers: ["direct"] };
     }
     const available = subRoles(roles);
-    const max = config.orchestrator.maxSubAgents;
+    const max = config.subAgents.maxParallel;
     return {
       name: "spawn_agents",
       description: [
@@ -49,11 +48,6 @@ export function buildTools(role: Role, roles: Roles, config: PoolConfig): ToolDe
                 role: { type: "string", enum: available.map((r) => r.name) },
                 title: { type: "string", description: "Short title of the assignment, up to 80 characters" },
                 task: { type: "string", description: "Full self-contained text of the assignment" },
-                model: {
-                  type: "string",
-                  enum: config.pool.map((p) => p.model),
-                  description: "Omit if the default model for the role is suitable",
-                },
               },
               required: ["role", "title", "task"],
             },
@@ -67,10 +61,11 @@ export function buildTools(role: Role, roles: Roles, config: PoolConfig): ToolDe
 
 export function planSpawn(
   calls: ToolUse[],
-  opts: { roles: Roles; config: PoolConfig; role: Role; agent: PoolEntry; spawnRounds: number },
+  opts: { roles: Roles; config: PoolConfig; role: Role; spawnRounds: number },
 ): { children: NewSubTask[]; rejected: ToolResult[] } {
-  const { roles, config, role, agent, spawnRounds } = opts;
-  const { maxSubAgents, maxSpawnRounds } = config.orchestrator;
+  const { roles, config, role, spawnRounds } = opts;
+  const { maxSpawnRounds } = config.orchestrator;
+  const { maxParallel, model } = config.subAgents;
   const allowed = new Set(subRoles(roles).map((r) => r.name));
   const children: NewSubTask[] = [];
   const rejected: ToolResult[] = [];
@@ -93,8 +88,8 @@ export function planSpawn(
       reject(`Spawn limit (${maxSpawnRounds}) reached. Finish the task using the results you have.`);
       continue;
     }
-    if (children.length + agents.length > maxSubAgents) {
-      reject(`At most ${maxSubAgents} agents can be started at a time, ${children.length + agents.length} requested. None from this call were started.`);
+    if (children.length + agents.length > maxParallel) {
+      reject(`At most ${maxParallel} agents can be started at a time, ${children.length + agents.length} requested. None from this call were started.`);
       continue;
     }
     const badRole = agents.find((a) => !allowed.has(a.role));
@@ -102,15 +97,10 @@ export function planSpawn(
       reject(`There is no role "${badRole.role}". Available: ${[...allowed].join(", ")}.`);
       continue;
     }
-    const badModel = agents.find((a) => a.model && !config.pool.some((p) => p.model === a.model));
-    if (badModel) {
-      reject(`Model "${badModel.model}" is not in the pool. Available: ${config.pool.map((p) => p.model).join(", ")}.`);
-      continue;
-    }
     agents.forEach((a, position) =>
       children.push({
         role: a.role,
-        model: a.model ?? subAgentModel(roles.get(a.role)!, agent, config),
+        model,
         title: a.title.slice(0, 120),
         prompt: a.task,
         toolUseId: call.id,

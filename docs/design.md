@@ -21,6 +21,10 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 ## Config versions
 
 - Versions are never edited in place, even unused ones: a session may pin a version at the same moment it is being saved. Saves are serialized by an advisory lock, and `baseVersion` prevents one browser tab from silently overwriting another.
+- The only exception is a migration that changes the config format: it rewrites stored versions, so the code knows a single format. Unfinished tasks get the models of the converted version.
+- Agents take tasks by kind, orchestrator or sub-agent, not by model: both may use the same model with different effort.
+- There is one orchestrator slot per version. It is released while sub-agents work, so several sessions can progress at once.
+- Edits are saved only on request. A version made from every keystroke filled the history with states nobody wanted.
 - Slots belong to a version instead of being shared, so an edit cannot take agents away from a running session. The cost is that agent counts of versions in use add up.
 - Lease timings come from the pinned version on both sides, in the heartbeat and in `reapStale`. Otherwise lowering `staleAfterMs` would take tasks away from live agents that still use an old `heartbeatMs`. Pool upkeep and expiry of agent rows use constants for the same reason.
 - `PORT` and `BIND_HOST` stay in the environment: the server needs them before anyone can edit the config, and the unauthenticated interface must not be able to expose itself to the network.
@@ -32,9 +36,8 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 - The internal dialog format is the Messages API format; other providers convert it themselves.
 - `claude -p` cannot receive a custom tool without MCP, so the decision to start sub-agents is returned as structured output. It runs in an empty directory without personal settings, hooks, `CLAUDE.md`, or MCP, and without inherited `ANTHROPIC_*` and `CLAUDE*` variables, because the server may itself have been started from Claude Code or with an API key.
 - The official installer puts `claude` in `~/.local/bin`, which may be missing from the server's `PATH`.
-- For `claude-cli`, only service failures are retried: sign-in and subscription limits do not fix themselves quickly. For `anthropic`, 408, 409, 429, 5xx, and connection failures are retried; other 4xx errors are not.
-- An empty `ANTHROPIC_API_KEY` from `.env` is removed so that it does not override `ant auth login`. The SDK has no error class for missing credentials, so they are recognized by message.
-- `fallbacks` and `limits.maxTokens` apply only to `anthropic`. `fallbacks` lets another model take a request declined by the classifier.
+- For `claude-cli`, only service failures are retried: sign-in and subscription limits do not fix themselves quickly.
+- Model lists are not checked on saving: a model may disappear from the list of a provider, and that must not block other edits.
 
 ## Logs and interface
 
@@ -56,11 +59,13 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 - Pull requests are merged with a merge commit, not squashed: `wt:rm` recognizes a merged branch by its commits being in `main`. `gh pr merge --delete-branch` is not used because the branch is still checked out in the worktree. `--match-head-commit` ensures that exactly the approved commit is merged.
 - Two GitHub rulesets back this process, without exceptions for the owner. `main` accepts only pull requests with a passed `check` job and no force pushes; approvals are not required, because an author cannot approve their own pull request. New branches need one of the types from `scripts/worktree.ts` or the `revert-*/` prefix of the Revert button. Name patterns are an Enterprise rule, so the ruleset restricts the creation of all other branches instead. The rulesets are stored only on GitHub: change them together with the list of types or the name of the CI job.
 - Dependencies are installed separately, so a branch can change them without affecting the main checkout.
-- The Stop hook checks the checkout the agent is working in, taken from `cwd` in the hook input.
+- The Stop hook (`scripts/stop-check.sh`) checks the checkout the agent is working in, taken from `cwd` in the hook input. It skips the check if nothing changed since the last successful one; the time is taken before the check starts, so edits made during it are not lost. It blocks once per turn, so a session cannot loop.
 
 ## Session journals
 
-- The agent writes the journal itself: it already has the context, while summarizing the transcript with a separate model call would cost tokens for reading it again. The hook only checks format and freshness.
+- The agent writes the journal itself: it already has the context, while summarizing the transcript with a separate model call would cost tokens for reading it again. The hook (`scripts/session-journal.mjs`) only checks format and freshness and fills in the metadata.
+- The agent creates the file when there is work to describe. Creating it at startup left an empty file for every session that was opened and never used.
+- `title`, `created` and `updated` come from the transcript and the file's modification time, not from the agent, which does not know them reliably. The title stays in the language of the session, unlike the rest of the journal. Writing the metadata keeps the modification time, otherwise it would count as an update.
 - Freshness compares the file's modification time with tool calls in the transcript, so a conversation without work needs no update.
 - The Stop hook blocks once per turn; if the journal is still wrong, it only shows a message, so a session cannot loop.
 - Journals live in the main checkout, so they survive `wt:rm`, are visible from every worktree, and never make `main` dirty.

@@ -12,6 +12,8 @@ interface CliResult {
   usage?: Record<string, number | null>;
 }
 
+export const CLAUDE_MODELS = ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"];
+
 export class ClaudeCliProvider implements LlmProvider {
   constructor(private env: NodeJS.ProcessEnv = cleanEnv(process.env), private bin = findClaude()) {}
 
@@ -55,6 +57,8 @@ export class ClaudeCliProvider implements LlmProvider {
     if (spawnTool && !decision) throw new Error("claude did not return a structured answer");
     return { ...(decision ? decisionReply(decision) : textReply(out.result ?? "")), ...usage };
   }
+
+  models = async (): Promise<string[]> => CLAUDE_MODELS;
 
   async problem(): Promise<string | null> {
     try {
