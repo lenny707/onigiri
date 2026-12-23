@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const fileOf = (path: string) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 const SESSION = "0123abcd-0000-4000-8000-000000000000";
+const TITLE = 'Hook: "sessions" for $1 CAF\u00c9';
 const TAGS = "one, two, three, four, five, six, seven, eight, nine, ten";
 
 let root: string;
@@ -87,9 +88,9 @@ const journal = (command: string, input: Record<string, unknown> = {}) =>
   spawnSync(process.execPath, [fileOf("scripts/session-journal.mjs"), command], {
     encoding: "utf8", input: JSON.stringify({ session_id: SESSION, cwd: root, ...input }), env: { ...process.env, CLAUDE_PROJECT_DIR: root },
   });
+const save = (text = entry()) => write(`.claude/sessions/2020-01-01-draft-0123abcd.md`, text);
 const entry = (patch: { topic?: string; type?: string; tags?: string; solution?: string } = {}) => `---
 session: ${SESSION}
-date: 2026-01-02
 topic: ${patch.topic ?? "git-hooks"}
 type: [${patch.type ?? "tooling, test"}]
 tags: [${patch.tags ?? TAGS}]
@@ -109,18 +110,19 @@ Speed up the tests.
 `;
 function transcript(...calls: { at: string; name?: string; input?: unknown }[]) {
   const lines = calls.map(({ at, name = "Edit", input = {} }) => JSON.stringify({ type: "assistant", timestamp: at, message: { content: [{ type: "tool_use", name, input }] } }));
-  write("transcript.jsonl", [...lines, '{"tool_use" cut off', '{"type":"user","message":{"content":"\\"tool_use\\""}}'].join("\n"));
+  const titles = ["First title", TITLE].map((customTitle) => JSON.stringify({ type: "custom-title", customTitle }));
+  write("transcript.jsonl", [...lines, ...titles, '{"tool_use" cut off', '{"type":"user","message":{"content":"\\"tool_use\\""}}'].join("\n"));
   return { transcript_path: join(root, "transcript.jsonl") };
 }
 
-test("one session journal is created at startup, the agent gets its path and context", () => {
+test("startup creates no file and tells the agent the name, the template and the context", () => {
   const { stdout } = journal("start");
-  const [name] = journals();
-  assert.match(name!, /^\d{4}-\d\d-\d\d-0123abcd\.md$/);
+  assert.deepEqual(journals(), []);
   assert.match(stdout, /one in a line of agents/);
-  assert.ok(stdout.includes(name!));
-  journal("start", { source: "resume" });
-  assert.deepEqual(journals(), [name]);
+  assert.match(stdout, /\d{4}-\d\d-\d\d-<topic>-0123abcd\.md/);
+  assert.match(stdout, /## What to improve/);
+  save();
+  assert.match(journal("start", { source: "resume" }).stdout, /Journal of this session: .*2020-01-01-draft-0123abcd\.md/);
   assert.equal(journal("start", { session_id: undefined }).stdout, "");
 });
 
@@ -128,20 +130,25 @@ test("a session in a worktree writes its journal to the main checkout", () => {
   execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"]);
   const path = join(root, "linked");
   execFileSync("git", ["-C", root, "worktree", "add", "-q", path]);
-  spawnSync(process.execPath, [fileOf("scripts/session-journal.mjs"), "start"], { input: JSON.stringify({ session_id: SESSION, cwd: path }), env: { ...process.env, CLAUDE_PROJECT_DIR: path } });
-  assert.equal(journals().length, 1);
+  const { stdout } = spawnSync(process.execPath, [fileOf("scripts/session-journal.mjs"), "start"], { encoding: "utf8", input: JSON.stringify({ session_id: SESSION, cwd: path }), env: { ...process.env, CLAUDE_PROJECT_DIR: path } });
+  assert.ok(stdout.includes(`Create it as ${directory()}/`));
 });
 
-test("a conversation without work needs no update, but work does", () => {
-  journal("start");
+test("a conversation without work leaves no file, but work requires a journal", () => {
   assert.equal(journal("stop").status, 0);
   assert.equal(journal("stop", transcript({ at: "2020-01-01T00:00:00Z", name: "mcp__ccd_turn__wrap_up" })).status, 0);
+  assert.deepEqual(journals(), []);
 
   const worked = transcript({ at: "2099-01-01T00:00:00Z" });
   const { status, stderr } = journal("stop", worked);
   assert.equal(status, 2);
-  assert.match(stderr, /after the last update/);
-  assert.match(stderr, /empty sections: Task, Solution, Problems, What to improve/);
+  assert.match(stderr, /does not exist yet/);
+  assert.match(stderr, /<topic>-0123abcd\.md/);
+
+  save("---\ntopic:\n---\n");
+  assert.match(journal("stop", worked).stderr, /empty sections: Task, Solution, Problems, What to improve/);
+  save("no metadata");
+  assert.match(journal("stop", worked).stderr, /topic: English words/);
 
   const again = journal("stop", { ...worked, stop_hook_active: true });
   assert.equal(again.status, 0);
@@ -149,27 +156,41 @@ test("a conversation without work needs no update, but work does", () => {
 });
 
 test("a completed journal gets its topic in the name, and new work requires an update again", () => {
-  journal("start");
-  writeFileSync(join(directory(), journals()[0]!), entry());
-  const past = transcript({ at: "2020-01-01T00:00:00Z" }, { at: "2099-01-01T00:00:00Z", input: { file_path: "x-0123abcd.md" } });
+  save();
+  const past = transcript({ at: "2020-01-01T12:00:00Z" }, { at: "2099-01-01T00:00:00Z", input: { file_path: "x-0123abcd.md" } });
   assert.equal(journal("stop", past).stderr, "");
-  assert.deepEqual(journals(), ["2026-01-02-git-hooks-0123abcd.md"]);
+  assert.deepEqual(journals(), ["2020-01-01-git-hooks-0123abcd.md"]);
 
   const path = join(directory(), journals()[0]!);
   utimesSync(path, new Date("2025-01-01"), new Date("2025-01-01"));
   assert.match(journal("stop", transcript({ at: "2025-06-01T00:00:00Z" })).stderr, /after the last update/);
 });
 
+test("the hook records the session title, creation and update time without counting as an update", () => {
+  save(entry().replace("topic:", "date: 2026-01-02\ntitle: old\ntopic:"));
+  const draft = join(directory(), journals()[0]!);
+  const updated = new Date(2025, 0, 2, 3, 4);
+  utimesSync(draft, updated, updated);
+  const created = new Date(2025, 0, 1, 10, 20);
+  assert.equal(journal("stop", transcript({ at: created.toISOString() })).status, 0);
+
+  const path = join(directory(), "2025-01-01-git-hooks-0123abcd.md");
+  const head = ["---", `session: ${SESSION}`, `title: ${JSON.stringify(TITLE)}`, "created: 2025-01-01 10:20", "updated: 2025-01-02 03:04", "topic: git-hooks"];
+  assert.deepEqual(readFileSync(path, "utf8").split("\n").slice(0, 6), head);
+  assert.equal(statSync(path).mtimeMs, updated.getTime());
+
+  assert.equal(journal("stop").status, 0);
+  assert.deepEqual(readFileSync(path, "utf8").split("\n").slice(0, 6), head);
+});
+
 test("a journal over the limit or without tags, topic or type is rejected", () => {
-  journal("start");
-  const path = join(directory(), journals()[0]!);
   for (const [patch, problem] of [
     [{ solution: "word ".repeat(2001) }, /at most 2000/],
     [{ tags: "one, one, two" }, /now 2/],
     [{ topic: "../../Hooks" }, /topic/],
     [{ type: "magic" }, /type/],
   ] as const) {
-    writeFileSync(path, entry(patch));
+    save(entry(patch));
     assert.match(journal("stop", transcript({ at: "2020-01-01T00:00:00Z" })).stderr, problem);
   }
 });
@@ -182,7 +203,7 @@ const npmCalls = () => readFileSync(join(root, "npm-calls"), "utf8");
 const withFakeNpm = (cwd: string) => ({ encoding: "utf8" as const, cwd, env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, CLAUDE_PROJECT_DIR: root } });
 
 test("the Stop hook checks the checkout where the agent works and skips an unchanged one", () => {
-  const stop = (input: object) => spawnSync("bash", [fileOf(".claude/hooks/check.sh")], { ...withFakeNpm(root), input: JSON.stringify(input) });
+  const stop = (input: object) => spawnSync("bash", [fileOf("scripts/stop-check.sh")], { ...withFakeNpm(root), input: JSON.stringify(input) });
   write("src/index.ts", "");
   assert.match(stop({ cwd: root }).stdout, /npm install/);
 

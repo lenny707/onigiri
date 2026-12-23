@@ -53,7 +53,7 @@ It drops the database, removes the worktree, and deletes the branch if it is mer
 
 ## Session journals
 
-Claude Code sessions keep [journals](CLAUDE.md#you-are-one-in-a-line-of-agents) in `.claude/sessions/` of the main checkout. They are local and ignored by Git. The reasons behind the format are in the [design notes](docs/design.md#session-journals).
+Claude Code sessions keep [journals](CLAUDE.md#you-are-one-in-a-line-of-agents) in `.claude/sessions/` of the main checkout. They are local and ignored by Git. A file is named `<date>-<topic>-<session id>.md` and starts with the session title and the times of creation and last update. [`scripts/session-journal.mjs`](scripts/session-journal.mjs), started by the hooks in [`.claude/settings.json`](.claude/settings.json), maintains them. The reasons behind the format are in the [design notes](docs/design.md#session-journals).
 
 ## Choosing a provider
 
