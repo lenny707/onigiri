@@ -1,7 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "pipe-mock", "runtimeExecutable": "npm", "runtimeArgs": ["run", "start:mock"], "port": 3000 },
-    { "name": "pipe-dev", "runtimeExecutable": "env", "runtimeArgs": ["PORT=3001", "INSTANCE_ID=dev", "npm", "run", "dev"], "port": 3001 }
+    { "name": "main", "url": "http://localhost:3000", "port": 3000 },
+    { "name": "stage", "url": "http://localhost:4000", "port": 4000 }
   ]
 }

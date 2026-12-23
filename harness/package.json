@@ -1,0 +1,6 @@
+{
+  "name": "harness",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rules, skills, hooks, checks, tests and environment for developing the project"
+}

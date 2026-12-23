@@ -10,7 +10,7 @@ Most tests belong at the bottom. The higher the level, the fewer the scenarios.
 |---|---|---|---|
 | unit | `test/unit/` | rules, validation, parsing, provider answers, the page with a fake API, a command with a fake program. No database | 1 s |
 | integration | `test/*.test.ts` with `test/harness.ts` or the queue itself | what depends on Postgres and on parts working together: transactions, locks, leases, versions, the API | 3 s |
-| whole process | `test/main.test.ts`, `test/worktree*.test.ts` | what exists only in a real process: start, signals, exit codes, files of a real worktree. One scenario per outcome | 3 s |
+| whole process | `test/main.test.ts`, `test/worktree*.test.ts`, `test/deploy.test.ts` | what exists only in a real process: start, signals, exit codes, files of a real worktree. One scenario per outcome | 3 s |
 
 `test/invariants.test.ts` stands apart: it tries random sequences of queue operations, so a new operation is added there instead of listing its combinations by hand.
 

@@ -35,6 +35,7 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 
 - The internal dialog format is the Messages API format; other providers convert it themselves.
 - `claude -p` cannot receive a custom tool without MCP, so the decision to start sub-agents is returned as structured output. It runs in an empty directory without personal settings, hooks, `CLAUDE.md`, or MCP, and without inherited `ANTHROPIC_*` and `CLAUDE*` variables, because the server may itself have been started from Claude Code or with an API key.
+- Each `codex-cli` turn is a separate ephemeral `codex exec` in an empty directory with a read-only sandbox. User configuration, shell access, plugins, skills, and Codex's own sub-agents are disabled: otherwise the model would call the built-in `spawn_agent` instead of the queue. `OPENAI_*` and `CODEX_*` variables, except `CODEX_HOME`, are not passed on, so Codex always uses its own login. Codex reports errors only as text, so sign-in, usage-limit, and invalid-request errors are recognized by message and fail immediately; all others are retried.
 - The official installer puts `claude` in `~/.local/bin`, which may be missing from the server's `PATH`.
 - For `claude-cli`, only service failures are retried: sign-in and subscription limits do not fix themselves quickly.
 - Model lists are not checked on saving: a model may disappear from the list of a provider, and that must not block other edits.
@@ -59,9 +60,22 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 - `wt:new` chooses a port and writes it to `.env` under a Postgres advisory lock named after the main checkout: two commands started together would otherwise find the same free port. Postgres releases the lock if the command dies, so there are no stale lock files.
 - `wt:rm` recognizes a running server by its connections to the database of the worktree, not by the port: any process may listen on that port, while the server always keeps a connection for `LISTEN`. `DROP DATABASE` without `FORCE` checks this itself, so a server cannot slip in between a check and the removal. Postgres waits 5 seconds for connections to close before it refuses.
 - Test data goes through the real queue with the mock provider, so it follows schema and session format changes without separate fixtures. All seeded runs are finished: otherwise `npm start` would spend a subscription on them.
-- Pull requests are merged with a merge commit, not squashed: `wt:rm` recognizes a merged branch by its commits being in `main`. `gh pr merge --delete-branch` is not used because the branch is still checked out in the worktree. `--match-head-commit` ensures that exactly the approved commit is merged.
+- Pull requests are merged with a merge commit, not squashed: `wt:rm` recognizes a merged branch by its commits being in `origin/stage`, which it fetches first. `gh pr merge --delete-branch` is not used because the branch is still checked out in the worktree. `--match-head-commit` ensures that exactly the approved commit is merged.
+- GitHub rulesets back this process, without exceptions for the owner. `main` and `stage` accept only pull requests with a passed `check` job and no force pushes; approvals are not required, because an author cannot approve their own pull request. New branches need one of the types from `scripts/worktree.ts` or the `revert-*/` prefix of the Revert button. Name patterns are an Enterprise rule, so the ruleset restricts the creation of all other branches instead. The rulesets are stored only on GitHub: change them together with the list of types or the name of the CI job.
 - Dependencies are installed separately, so a branch can change them without affecting the main checkout.
 - The Stop hook (`scripts/stop-check.sh`) checks the checkout the agent is working in, taken from `cwd` in the hook input. It skips the check if nothing changed since the last successful one; the time is taken before the check starts, so edits made during it are not lost. It blocks once per turn, so a session cannot loop.
+
+- `wt:new` starts from `origin/stage`, not from a local branch, so nobody has to update a permanent checkout first.
+- Worktree ports start at 5001: macOS uses 5000 for AirPlay.
+- `wt:rm` copies the session journals itself, before anything can fail or be deleted. The Stop hook also copies them, but only at the end of a turn, and Git does not report ignored files as uncommitted.
+
+## Permanent checkouts and releases
+
+- `scripts/protect-checkouts.mjs` refuses agents' edits, Git commands and server starts in the checkouts of `main` and `stage`. It reads the command as text, so a script or an unusual shell construct can get around it: it prevents mistakes, not intent. The pre-commit hook and GitHub rulesets stand behind it. Files ignored by Git are allowed, because session journals live there. `deploy -- main` always asks the user.
+- `npm run deploy` finds the running server by its port and stops it only if its working directory is the checkout being updated. The new server does not inherit `PORT`, `DATABASE_URL` or `LLM_PROVIDER` from the agent's shell; otherwise it could start with the data of a feature worktree.
+- Notes stay separate files until the release. Appending to one changelog on every merge would make parallel branches conflict, and a workflow could not push the result: `stage` accepts only pull requests, and a push made with the workflow token starts no checks.
+- The harness is an npm workspace without code. Changesets keeps a version and a changelog per package, which gives the harness its own history. The root has to be in the list of workspaces too, otherwise Changesets does not see the application.
+- The notes check compares the PR with its base branch, so it is a separate CI step and not part of `npm run check`, which would fail in the middle of work. The workflow also runs on `edited`, because changing the base of a PR must repeat the check.
 
 ## Session journals
 

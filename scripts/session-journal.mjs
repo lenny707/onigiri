@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { copyJournal, journalIn } from "./lib/journals.mjs";
 
 const MAX_WORDS = 2000;
 const MIN_TAGS = 8;
@@ -48,25 +49,9 @@ tags: []
 ${SECTIONS.map((title) => `## ${title}\n`).join("\n")}`;
 }
 
-function journalIn(path) {
-  mkdirSync(path, { recursive: true });
-  const name = readdirSync(path).find((file) => file.endsWith(`-${shortId}.md`));
-  return name && join(path, name);
-}
-
-function copyJournal(source, target) {
-  const previous = journalIn(target);
-  const path = join(target, basename(source));
-  copyFileSync(source, path);
-  const { atime, mtime } = statSync(source);
-  utimesSync(path, atime, mtime);
-  if (previous && previous !== path) rmSync(previous);
-  return path;
-}
-
 function findJournal() {
-  const local = journalIn(directory);
-  const shared = journalIn(sharedDirectory);
+  const local = journalIn(directory, shortId);
+  const shared = journalIn(sharedDirectory, shortId);
   if (!shared || (local && statSync(local).mtimeMs >= statSync(shared).mtimeMs)) return local;
   return shared === local ? local : copyJournal(shared, directory);
 }
