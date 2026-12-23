@@ -1,17 +1,18 @@
 import { EventEmitter, once } from "node:events";
 import pg from "pg";
 import { In, Not, type DataSource } from "typeorm";
-import type { PoolConfig, PoolEntry } from "../config/schema.ts";
+import type { ModelSettings, PoolConfig, Provider } from "../config/schema.ts";
 import { CONFIG_CHANNEL, type ConfigStore } from "../config/store.ts";
 import { Agent } from "../db/entities.ts";
 import type { Logger } from "../log/logger.ts";
 import { errorText } from "../shared/text.ts";
 import { FatalError, type LlmProvider } from "../llm/types.ts";
-import { ctx, LeaseLostError, QUEUE_CHANNEL, type ClaimedTask, type TaskQueue } from "../queue/queue.ts";
+import { ctx, LeaseLostError, QUEUE_CHANNEL, type AgentKind, type ClaimedTask, type TaskQueue } from "../queue/queue.ts";
 import type { TaskRunner } from "./runner.ts";
 
 const MAINTENANCE_MS = 2000;
 const AGENT_EXPIRY_MS = 60_000;
+const ORCHESTRATORS = 1;
 
 export interface PoolDeps {
   db: DataSource;
@@ -20,14 +21,15 @@ export interface PoolDeps {
   queue: TaskQueue;
   runner: TaskRunner;
   log: Logger;
-  providers: Record<PoolEntry["provider"], LlmProvider>;
+  providers: Record<Provider, LlmProvider>;
 }
 
 interface Slot {
   id: string;
   version: number;
   config: PoolConfig;
-  entry: PoolEntry;
+  kind: AgentKind;
+  settings: ModelSettings;
 }
 type RunningSlot = Slot & { retired: boolean; done: Promise<void> };
 
@@ -44,12 +46,9 @@ export class AgentPool {
   constructor(private deps: PoolDeps, private instance = process.env.INSTANCE_ID ?? "main") {}
 
   async start(): Promise<void> {
-    const { queue, log } = this.deps;
     const first = this.#reconcile();
     this.#sync = first.catch(() => {});
     await first;
-    const orphaned = await queue.orphanedModels([...this.#slots.values()].map((s) => s.entry.model));
-    if (orphaned.length > 0) await log.warn("pool.no_agent", `The queue has tasks for models that are not in the pool: ${orphaned.join(", ")}`);
 
     void this.#listen();
     this.#timer = setInterval(() => void this.#maintain(), MAINTENANCE_MS);
@@ -92,11 +91,11 @@ export class AgentPool {
     await agents.delete({ instance: this.instance, id: Not(In([...desired.keys(), ...this.#slots.keys()])) });
     if (added.length > 0) {
       await agents.upsert(
-        added.map(({ id, version: configVersion, entry }) => ({
+        added.map(({ id, version: configVersion, settings }) => ({
           id,
           configVersion,
-          model: entry.model,
-          provider: entry.provider,
+          model: settings.model,
+          provider: settings.provider,
           instance: this.instance,
           taskId: null,
           busySince: null,
@@ -109,7 +108,7 @@ export class AgentPool {
 
     if (this.#appliedVersion !== version) {
       this.#appliedVersion = version;
-      await log.info("pool.configured", `Config version ${version}: ${config.pool.map((p) => `${p.name} × ${p.count}`).join(", ")}`);
+      await log.info("pool.configured", `Config version ${version}: orchestrator ${config.orchestrator.model}, sub-agents ${config.subAgents.model} × ${config.subAgents.maxParallel}`);
     }
   }
 
@@ -118,12 +117,14 @@ export class AgentPool {
     const prefix = this.instance === "main" ? "" : `${this.instance}/`;
     for (const version of new Set([current, ...(await this.deps.queue.activeConfigVersions())])) {
       const config = await this.deps.configs.get(version);
-      for (const entry of config.pool) {
-        for (let i = 1; i <= entry.count; i++) {
-          const id = `${prefix}${entry.name}@v${version}-${i}`;
-          slots.set(id, { id, version, config, entry });
+      const add = (kind: AgentKind, settings: ModelSettings, count: number) => {
+        for (let i = 1; i <= count; i++) {
+          const id = `${prefix}${kind}@v${version}-${i}`;
+          slots.set(id, { id, version, config, kind, settings });
         }
-      }
+      };
+      add("orchestrator", config.orchestrator, ORCHESTRATORS);
+      add("sub-agent", config.subAgents, config.subAgents.maxParallel);
     }
     return slots;
   }
@@ -140,7 +141,7 @@ export class AgentPool {
   async #slotLoop(slot: RunningSlot): Promise<void> {
     while (!this.#stop.signal.aborted && !slot.retired) {
       try {
-        const task = await this.deps.queue.claim(slot.id, slot.entry.model, slot.version);
+        const task = await this.deps.queue.claim(slot.id, slot.kind, slot.version);
         if (task) await this.#execute(task, slot);
         else await this.#idle(slot);
       } catch (err) {
@@ -150,7 +151,7 @@ export class AgentPool {
     }
   }
 
-  async #execute(task: ClaimedTask, { id, config, entry }: Slot): Promise<void> {
+  async #execute(task: ClaimedTask, { id, config, settings }: Slot): Promise<void> {
     const { db, queue, runner, log, providers } = this.deps;
     const agents = db.getRepository(Agent);
     const lost = new AbortController();
@@ -162,7 +163,7 @@ export class AgentPool {
     try {
       await agents.update(id, { taskId: task.id, busySince: () => "now()" });
       await log.info("task.claimed", `Role ${task.role}, attempt ${task.attempts}: ${task.title}`, ctx(task));
-      await runner.run(task, config, entry, providers[entry.provider], signal);
+      await runner.run(task, config, settings, providers[settings.provider], signal);
     } catch (err) {
       if (this.#stop.signal.aborted) {
         await queue.release(task);

@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { PoolEntry } from "../config/schema.ts";
+import type { ModelSettings } from "../config/schema.ts";
 
 export type Message = Anthropic.Beta.BetaMessageParam;
 export type ContentBlock = Anthropic.Beta.BetaContentBlock;
@@ -8,8 +8,7 @@ export type ToolResult = Anthropic.Beta.BetaToolResultBlockParam;
 export type ToolDef = Anthropic.Beta.BetaToolUnion;
 
 export interface CompletionRequest {
-  agent: PoolEntry;
-  maxTokens: number;
+  agent: ModelSettings;
   system: string;
   tools: ToolDef[];
   messages: Message[];

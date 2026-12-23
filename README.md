@@ -15,7 +15,7 @@ Open http://127.0.0.1:3000. Migrations create the tables at startup. `npm run db
 - Claude: [Claude Code](https://code.claude.com/docs/en/setup), then `claude auth login`.
 - ChatGPT: [Codex CLI](https://developers.openai.com/codex/cli), then `codex login`.
 
-The local CLIs use your subscriptions; for a server used by others, configure `provider: "anthropic"` and `ANTHROPIC_API_KEY` in `.env`. If a CLI is missing or signed out, the server still starts and logs a warning; remove its groups from `pool` if you do not need them.
+The local CLIs use your subscriptions. If a CLI chosen in the config is missing or signed out, the server still starts and logs a warning.
 
 For development, `npm run dev` (or `npm run dev:mock`) restarts the server when source files, `roles/*.md`, or `.env` change; unfinished tasks return to the queue. Files in `public/` need only a page reload.
 
@@ -55,9 +55,11 @@ It drops the database, removes the worktree, and deletes the branch if it is mer
 
 Claude Code sessions keep [journals](CLAUDE.md#you-are-one-in-a-line-of-agents) in `.claude/sessions/` of the main checkout. They are local and ignored by Git. A file is named `<date>-<topic>-<session id>.md` and starts with the session title and the times of creation and last update. [`scripts/session-journal.mjs`](scripts/session-journal.mjs), started by the hooks in [`.claude/settings.json`](.claude/settings.json), maintains them. The reasons behind the format are in the [design notes](docs/design.md#session-journals).
 
-## Choosing a provider
+## Choosing a model
 
-Pick a model in the run form, where models are grouped by provider, or pass `model` to `POST /api/runs`. `orchestrator.model` in the config is the default. The chosen model runs the orchestrator. Its `subAgentModel` runs the sub-agents, so by default a ChatGPT run stays on ChatGPT and a Claude run stays on Claude. This is a default, not a restriction: the orchestrator can request any model in the pool, and a role with its own `model` keeps it. To forbid mixing, keep only one provider in `pool`.
+The config has two models: one for the orchestrator and one for all sub-agents. Each has its own provider and effort, so the two may use different providers. A session starts with the models of the current config; there is no choice in the run form or in `POST /api/runs`.
+
+The interface offers models from a list. For ChatGPT it comes from `codex debug models`, with a built-in list in [`src/llm/codex-cli.ts`](src/llm/codex-cli.ts) if Codex does not answer. The Claude CLI cannot list models, so theirs is in [`src/llm/claude-cli.ts`](src/llm/claude-cli.ts); update it when [new models](https://platform.claude.com/docs/en/models/overview) appear.
 
 ## Architecture
 
@@ -67,15 +69,15 @@ The modules of the code and their dependencies are described in [docs/architectu
 sequenceDiagram
     actor U as User
     participant Q as Postgres queue and sessions
-    participant O as opus-1
-    participant S as sonnet-1..3
-    U->>Q: orchestrator task, Opus model
+    participant O as orchestrator-1
+    participant S as sub-agent-1..3
+    U->>Q: orchestrator task
     O->>Q: claims task
     O->>O: decides to call spawn_agents
     O->>Q: saves session, waits, creates three tasks
     Note over O: available for other work
     par in parallel
-        S->>Q: claims tasks for its model
+        S->>Q: claims sub-agent tasks
         S->>Q: writes results
     end
     Note over Q: last result queues the orchestrator
@@ -98,23 +100,33 @@ stateDiagram-v2
     failed --> [*]
 ```
 
-Any unfinished task can be cancelled (`cancelled`). The `tasks` table stores role, model, prompt, and status. Agents claim work with `FOR UPDATE SKIP LOCKED`; `LISTEN/NOTIFY` signals new work, with one-second polling as a fallback. Pausing, persisting a session, creating child tasks, and moving to `waiting` happen in one transaction. Each model turn is independent; session history is stored in Postgres. Transient errors retry with backoff, and stale tasks return to the queue. Requests above `maxSubAgents` are rejected as a whole.
+Any unfinished task can be cancelled (`cancelled`). The `tasks` table stores role, model, prompt, and status. Agents claim work with `FOR UPDATE SKIP LOCKED`; `LISTEN/NOTIFY` signals new work, with one-second polling as a fallback. Pausing, persisting a session, creating child tasks, and moving to `waiting` happen in one transaction. Each model turn is independent; session history is stored in Postgres. Transient errors retry with backoff, and stale tasks return to the queue. Requests above `subAgents.maxParallel` are rejected as a whole.
 
 ## Configuration
 
-The config lives only in the database. Press "Configure" next to the pool in the interface; edits are saved automatically (see [Config versions](#config-versions)). An empty database starts with `DEFAULT_CONFIG` from [`src/config/schema.ts`](src/config/schema.ts). The listening address is not part of it: set `PORT` (3000) and `BIND_HOST` (`127.0.0.1`) in `.env`. `pool` defines model slots and providers; `orchestrator` sets spawn limits; `subAgents.defaultModel` selects a fallback model; `queue` controls stale leases and retries; `limits` controls turns and API tokens. Providers are `claude-cli`, `codex-cli` (ChatGPT), `anthropic`, and `mock`. Each model may appear in `pool` once. An optional `subAgentModel` on a pool group overrides `subAgents.defaultModel` for sub-agents started by that group; the order is the orchestrator's explicit choice, the role's `model`, `subAgentModel`, then `subAgents.defaultModel`. `codex debug models` lists the available ChatGPT models. Set `CLAUDE_BIN` in `.env` if Claude is outside `PATH` and `~/.local/bin`, and `CODEX_BIN` if Codex is outside `PATH`.
+The config lives only in the database. Press "Configure" next to the pool in the interface. Nothing changes until you press "Save"; "Cancel" drops the edits. An empty database starts with `DEFAULT_CONFIG` from [`src/config/schema.ts`](src/config/schema.ts). The listening address is not part of it: set `PORT` (3000) and `BIND_HOST` (`127.0.0.1`) in `.env`.
+
+| Section | Contents |
+|---|---|
+| `orchestrator` | role, provider, model, effort; `maxSpawnRounds` is how many times it can call sub-agents in one task |
+| `subAgents` | provider, model, effort; `maxParallel` is how many work at once, and the most that one call can request |
+| `queue` | timings: delay before a retry, polling, heartbeat, and when an agent is considered lost. The interface keeps them under "Timings" |
+
+A task gets at most 20 model turns and 3 attempts; these limits are constants in [`src/agents/runner.ts`](src/agents/runner.ts) and [`src/queue/queue.ts`](src/queue/queue.ts).
+
+Providers are `claude-cli` and `codex-cli` (ChatGPT). Set `CLAUDE_BIN` in `.env` if Claude is outside `PATH` and `~/.local/bin`, and `CODEX_BIN` if Codex is outside `PATH`.
 
 ### Config versions
 
-Every change creates an immutable version in the `config_versions` table. A session records the current version when it is created and runs on it until it ends; later changes never affect it. New sessions use the latest version. The session page links to its version, and any older version can be restored, which saves it as a new one.
+Every change creates an immutable version in the `config_versions` table. A session records the current version when it is created and runs on it until it ends; later changes never affect it. New sessions use the latest version. The session page links to its version, and any older version can be restored: its settings fill the form, and "Save" makes them a new version.
 
-Each version in use has its own agents, named like `sonnet@v3-1`, which take tasks only from sessions of that version. Models, providers, agent counts, spawn limits, turns, tokens, retries, and lease timings therefore stay the same for the whole session. Agents of an old version stop when its last session ends. While sessions of several versions run at once, their agent counts add up, and so does the load on your subscriptions.
+Each version in use has its own agents, named like `sub-agent@v3-1`: one orchestrator, which is free while its sub-agents work, and `subAgents.maxParallel` sub-agents, which take tasks only from sessions of that version. Models, providers, the number of sub-agents, spawn limits, and timings therefore stay the same for the whole session. Agents of an old version stop when its last session ends. While sessions of several versions run at once, their agent counts add up, and so does the load on your subscriptions.
 
 Role files are not versioned: a task keeps the prompt and tools from its start, but a sub-agent started later uses the current role file.
 
 Each `codex-cli` turn is a separate ephemeral `codex exec` in an empty directory with a read-only sandbox. User configuration, shell access, plugins, skills, and Codex's own sub-agents are disabled: otherwise the model would call the built-in `spawn_agent` instead of the queue. `OPENAI_*` and `CODEX_*` variables, except `CODEX_HOME`, are not passed on, so Codex always uses its own login. Codex reports errors only as text, so sign-in, usage-limit, and invalid-request errors are recognized by message and fail immediately; all others are retried.
 
-Roles are Markdown files in [`roles/`](roles/), with frontmatter fields `name`, `description`, and optional `model` and `tools`. A new provider implements `complete` from [`src/llm/types.ts`](src/llm/types.ts) and is registered in `src/app.ts` and `src/config/schema.ts`.
+Roles are Markdown files in [`roles/`](roles/), with frontmatter fields `name`, `description`, and optional `tools`. A new provider implements `complete` from [`src/llm/types.ts`](src/llm/types.ts) and is registered in `src/app.ts` and `src/config/schema.ts`.
 
 Multiple servers can share a database when each has its own `INSTANCE_ID` and `PORT`. They also share the config versions, so each runs the whole pool of every version in use. The server has no authentication and binds to `127.0.0.1` by default.
 
@@ -122,13 +134,14 @@ Multiple servers can share a database when each has its own `INSTANCE_ID` and `P
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/api/runs` | Create a run with `{ "prompt": "…", "model"?: "…", "role"?: "…" }` |
+| `POST` | `/api/runs` | Create a run with `{ "prompt": "…" }` |
 | `GET` | `/api/runs?q=&limit=` | List run history, newest first; `q` searches prompts |
 | `GET` | `/api/runs/:id` | Read a run, output, and tasks |
 | `POST` | `/api/runs/:id/cancel` | Cancel a run |
 | `GET` | `/api/tasks/:id` | Read a task, result, and session |
 | `GET` | `/api/config` | Read the current config version and roles |
 | `PUT` | `/api/config` | Save `{ "baseVersion": 3, "config": {…} }` as a new version; `409` if version 3 is no longer current |
+| `GET` | `/api/models` | List models of each provider |
 | `GET` | `/api/config/versions?limit=` | List versions, newest first |
 | `GET` | `/api/config/versions/:version` | Read one version |
 | `GET` | `/api/state` | Read pool and queue |
