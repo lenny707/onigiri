@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -90,7 +91,12 @@ test("cleanup does not lose uncommitted or unmerged work and does not touch a ru
   await assert.rejects(worktree("rm", keepWork), /uncommitted changes/);
   commit(pathOf(keepWork), "feature");
 
-  const server = createServer().listen(Number(envOf(keepWork).PORT), "127.0.0.1");
+  const port = Number(envOf(keepWork).PORT);
+  const server = createServer((socket) => socket.destroy()).listen(port, "127.0.0.1");
+  await once(server, "listening");
+  const foreign = connect(port, "127.0.0.1").on("error", () => {});
+  foreign.write("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+  await once(foreign, "connect");
   await assert.rejects(worktree("rm", keepWork), /still running on port/);
   await new Promise((resolve) => server.close(resolve));
   assert.deepEqual(await databases(), [databaseOf(keepWork)]);
