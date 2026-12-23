@@ -1,3 +1,7 @@
+---
+status: todo
+priority: low
+---
 # Code health signals
 
 ## Problem
@@ -14,3 +18,7 @@ Open questions: the period and threshold for "too often", how to ignore moves an
 ## When to return
 
 When there is enough history to compare files, or when several session journals have the tag `structure-friction` for the same place.
+
+## Sessions
+
+- [modular-structure](../../.claude/sessions/2026-12-23-modular-structure-ad92578f.md): the idea was postponed

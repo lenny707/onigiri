@@ -1,8 +1,8 @@
 import { fileURLToPath } from "node:url";
-import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { ApiDeps } from "./deps.ts";
+import { serveInterface } from "./interface.ts";
 import { configRoutes } from "./routes/config.ts";
 import { logRoutes } from "./routes/logs.ts";
 import { runRoutes } from "./routes/runs.ts";
@@ -19,7 +19,7 @@ export async function createApi(deps: ApiDeps): Promise<FastifyInstance> {
     return reply.code(status).send({ error: status >= 500 ? "Internal server error" : err.message });
   });
 
-  await app.register(fastifyStatic, { root: fileURLToPath(new URL("../../public", import.meta.url)) });
+  await serveInterface(app, fileURLToPath(new URL("../../public", import.meta.url)));
 
   for (const register of [configRoutes, stateRoutes, runRoutes, taskRoutes, logRoutes]) register(app, deps);
   return app;

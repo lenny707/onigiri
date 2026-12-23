@@ -1,4 +1,4 @@
-export const PROVIDERS = { "claude-cli": "Claude", anthropic: "Claude API", "codex-cli": "ChatGPT", mock: "Mock" };
+export const PROVIDERS = { "claude-cli": "Claude", "codex-cli": "ChatGPT" };
 
 export const time = (value) => new Date(value).toLocaleTimeString("en");
 export function dateTime(value) {

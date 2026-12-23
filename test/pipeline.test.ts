@@ -1,70 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, afterEach, before, test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
-import { z } from "zod";
-import { createApp, type App } from "../src/app.ts";
+import { test } from "node:test";
+import { createApp } from "../src/app.ts";
 import { Agent, Run, Session, Task } from "../src/db/entities.ts";
-import { FatalError, type Completion, type CompletionRequest, type ToolResult } from "../src/llm/types.ts";
+import { FatalError, type CompletionRequest, type ToolResult } from "../src/llm/types.ts";
 import { loadRoles } from "../src/roles/roles.ts";
-import { makeConfig, openPostgres } from "./support.ts";
-
-type Script = (req: CompletionRequest) => Promise<Completion> | Completion;
-
-let pg: Awaited<ReturnType<typeof openPostgres>>;
-let databaseUrl: string;
-const apps: App[] = [];
-
-before(async () => {
-  pg = await openPostgres();
-});
-after(() => pg.close());
-afterEach(async () => {
-  for (const app of apps.splice(0)) await app.stop();
-});
-
-async function newDatabase() {
-  databaseUrl = await pg.createDatabase();
-}
-
-async function start(script: Script, config = makeConfig(), opts: { pool?: boolean } = {}) {
-  const provider = { complete: async (req: CompletionRequest) => script(structuredClone({ ...req, signal: undefined }) as any) };
-  const app = await createApp({ initialConfig: config, roles: loadRoles(), databaseUrl, providers: { mock: provider }, quiet: true });
-  apps.push(app);
-  if (opts.pool !== false) await app.pool.start();
-  return app;
-}
-
-const reply = (stopReason: string, content: any[]): Completion => ({ stopReason, content, inputTokens: 10, outputTokens: 5 });
-const say = (text: string) => reply("end_turn", [{ type: "text", text, citations: null }]);
-const spawn = (n: number, id: string = randomUUID()) =>
-  reply("tool_use", [
-    { type: "thinking", thinking: "", signature: "sig" },
-    { type: "tool_use", id, name: "spawn_agents", input: { agents: Array.from({ length: n }, (_, i) => ({ title: `part ${i}`, role: "analyst", task: `task ${i}` })) } },
-  ]);
-const isOrchestrator = (req: CompletionRequest) => req.tools.length > 0;
-const results = (req: CompletionRequest) => {
-  const { content } = req.messages.at(-1)!;
-  return Array.isArray(content) ? (content.filter((b) => b.type === "tool_result") as ToolResult[]) : [];
-};
-
-async function until<T>(check: () => Promise<T | null | undefined | false>, what: string): Promise<T> {
-  for (const deadline = Date.now() + 8000; Date.now() < deadline; await sleep(20)) {
-    const value = await check();
-    if (value) return value;
-  }
-  assert.fail(`Timed out waiting for: ${what}`);
-}
-const finished = (app: App, id: string) =>
-  until(async () => {
-    const run = await app.db.getRepository(Run).findOneByOrFail({ id });
-    return run.status !== "running" && run;
-  }, "run completion");
-const createRun = (app: App) => app.queue.createRun("task", "orchestrator", "big");
-
-const edit = async (app: App, patch: object, baseVersion = app.configs.current.version) =>
-  app.api.inject({ method: "PUT", url: "/api/config", payload: { baseVersion, config: { ...app.configs.current.config, ...patch } } });
-const agentIds = async (app: App) => (await app.db.getRepository(Agent).find({ order: { id: "ASC" } })).map((a) => a.id);
+import { apps, createRun, databaseUrl, finished, isOrchestrator, newDatabase, results, say, spawn, start, until } from "./harness.ts";
+import { makeConfig } from "./support.ts";
 
 test("the orchestrator pauses, frees its agent and continues with the results", async () => {
   await newDatabase();
@@ -83,7 +25,7 @@ test("the orchestrator pauses, frees its agent and continues with the results", 
 
   await until(async () => (await app.db.getRepository(Task).findOneByOrFail({ id: taskId })).status === "waiting", "pause");
   await until(async () => (await app.db.getRepository(Task).countBy({ parentId: taskId, status: "running" })) === 3, "three sub-agents running");
-  await until(async () => (await app.db.getRepository(Agent).findOneByOrFail({ id: "big@v1-1" })).taskId === null, "the orchestrator agent is idle");
+  await until(async () => (await app.db.getRepository(Agent).findOneByOrFail({ id: "orchestrator@v1-1" })).taskId === null, "the orchestrator agent is idle");
   assert.equal((await app.db.getRepository(Session).findOneByOrFail({ taskId })).messages.length, 2);
 
   release();
@@ -99,41 +41,29 @@ test("the orchestrator pauses, frees its agent and continues with the results", 
   assert.equal((await app.db.getRepository(Task).findOneByOrFail({ id: taskId })).inputTokens, 20);
 });
 
-test("one agent for everything: the pause prevents a deadlock", async () => {
+test("one sub-agent slot is enough for several sessions: the pause prevents a deadlock", async () => {
   await newDatabase();
-  const config = makeConfig({
-    subAgents: { defaultModel: "big" },
-    pool: [{ name: "solo", provider: "mock", model: "big", count: 1 }],
-  });
-  const app = await start((req) => (!isOrchestrator(req) ? say("part") : results(req).length ? say("conclusion") : spawn(3)), config);
-  assert.equal((await finished(app, (await createRun(app)).runId)).status, "completed");
-});
-
-test("sub-agents get the model set for the chosen orchestrator model", async () => {
-  await newDatabase();
-  const config = makeConfig({
-    pool: [
-      { name: "big", provider: "mock", model: "big", count: 1 },
-      { name: "small", provider: "mock", model: "small", count: 1 },
-      { name: "other-big", provider: "mock", model: "other-big", count: 1, subAgentModel: "other-small" },
-      { name: "other-small", provider: "mock", model: "other-small", count: 1 },
-    ],
-  });
+  const config = makeConfig({ subAgents: { provider: "claude-cli", model: "small", maxParallel: 1 } });
   const app = await start((req) => (!isOrchestrator(req) ? say("part") : results(req).length ? say("conclusion") : spawn(1)), config);
-  for (const [model, expected] of [["big", "small"], ["other-big", "other-small"]] as const) {
-    const { runId } = await app.queue.createRun("task", "orchestrator", model);
-    assert.equal((await finished(app, runId)).status, "completed");
-    const tasks = await app.db.getRepository(Task).findBy({ runId });
-    assert.deepEqual(tasks.map((t) => t.model).sort(), [model, expected].sort());
-  }
+  const runs = await Promise.all([1, 2, 3].map(() => createRun(app)));
+  for (const { runId } of runs) assert.equal((await finished(app, runId)).status, "completed");
 });
 
-test("a subAgentModel outside the pool is rejected at startup", () => {
-  const pool = [
-    { name: "big", provider: "mock", model: "big", count: 1, subAgentModel: "missing" },
-    { name: "small", provider: "mock", model: "small", count: 1 },
-  ];
-  assert.throws(() => makeConfig({ pool }), (err: z.ZodError) => /subAgentModel "missing" is not in pool/.test(z.prettifyError(err)));
+test("the orchestrator and sub-agents on the same model keep their own effort", async () => {
+  await newDatabase();
+  const settings = { provider: "codex-cli", model: "same" };
+  const config = makeConfig({
+    orchestrator: { role: "orchestrator", ...settings, effort: "high", maxSpawnRounds: 1 },
+    subAgents: { ...settings, effort: "low", maxParallel: 2 },
+  });
+  const seen: [boolean, string | undefined][] = [];
+  const app = await start((req) => {
+    seen.push([isOrchestrator(req), req.agent.effort]);
+    return !isOrchestrator(req) ? say("part") : results(req).length ? say("conclusion") : spawn(2);
+  }, config);
+  const { runId } = await app.queue.createRun("task", "orchestrator", "same");
+  assert.equal((await finished(app, runId)).status, "completed");
+  assert.deepEqual(seen, [[true, "high"], [false, "low"], [false, "low"], [true, "high"]]);
 });
 
 test("a request over the limit is rejected, the model gets an explanation and continues", async () => {
@@ -199,197 +129,12 @@ test("an answer cut off by max_tokens is not executed", async () => {
   assert.equal(await app.db.getRepository(Task).countBy({ runId }), 1);
 });
 
-test("cancellation stops both the queue and running agents", async () => {
+test("a task that never finishes is stopped by the turn limit", async () => {
   await newDatabase();
-  const app = await start(async (req) => {
-    if (isOrchestrator(req)) return spawn(3);
-    await sleep(300);
-    return say("late");
-  });
-  const { runId, taskId } = await createRun(app);
-  await until(async () => (await app.db.getRepository(Task).countBy({ parentId: taskId, status: "running" })) > 0, "sub-agents running");
-  assert.equal(await app.queue.cancelRun(runId), true);
-  assert.equal(await app.queue.cancelRun(runId), false);
-  await sleep(500);
-  assert.equal(await app.db.getRepository(Task).countBy({ runId, status: "cancelled" }), 4);
-  assert.equal((await app.db.getRepository(Run).findOneByOrFail({ id: runId })).status, "cancelled");
-});
-
-test("the task of a dead agent returns to the queue, and its late write is rejected", async () => {
-  await newDatabase();
-  const app = await start(() => say("conclusion"), makeConfig(), { pool: false });
-  const { runId } = await createRun(app);
-  const dead = (await app.queue.claim("dead", "big"))!;
-  await sleep(450);
-  await app.pool.start();
-  assert.equal((await finished(app, runId)).output, "conclusion");
-  assert.equal(await app.queue.heartbeat(dead), false);
-  assert.equal(await app.queue.fail(dead, "late", false), "lost");
-});
-
-test("a paused session survives a server restart and a config edit", async () => {
-  await newDatabase();
-  const toolsSeen: string[] = [];
-  const script: Script = async (req) => {
-    if (!isOrchestrator(req)) {
-      await sleep(100);
-      return say("part");
-    }
-    toolsSeen.push(JSON.stringify(req.tools));
-    return results(req).length ? say("conclusion") : spawn(3);
-  };
-  const first = await start(script);
-  const { runId, taskId } = await createRun(first);
-  await until(async () => (await first.db.getRepository(Task).findOneByOrFail({ id: taskId })).status === "waiting", "pause");
-  await edit(first, { orchestrator: { role: "orchestrator", model: "big", maxSubAgents: 1, maxSpawnRounds: 1 } });
-  await apps.splice(apps.indexOf(first), 1)[0]!.stop();
-
-  const second = await start(script);
-  assert.equal(second.configs.current.version, 2);
-  assert.equal((await finished(second, runId)).output, "conclusion");
-  assert.equal(toolsSeen[0], toolsSeen[1]);
-});
-
-test("a session runs on its pinned config version, a new one on the changed version", async () => {
-  await newDatabase();
-  let release!: () => void;
-  const gate = new Promise<void>((r) => (release = r));
-  const seen: [string, string | undefined, number][] = [];
-  const app = await start(async (req) => {
-    seen.push([req.agent.model, req.agent.effort, req.maxTokens]);
-    if (!isOrchestrator(req)) {
-      await gate;
-      return say("part");
-    }
-    return results(req).length ? say("conclusion") : spawn(1);
-  });
-  const old = await createRun(app);
-  await until(async () => (await app.db.getRepository(Task).findOneByOrFail({ id: old.taskId })).status === "waiting", "pause");
-
-  const saved = await edit(app, {
-    limits: { maxTurns: 1, maxTokens: 777 },
-    pool: [{ name: "big", provider: "mock", model: "big", count: 1, effort: "high" }, { name: "small", provider: "mock", model: "small", count: 3 }],
-  });
-  assert.deepEqual(saved.json(), { version: 2 });
-  release();
-  assert.equal((await finished(app, old.runId)).status, "completed");
-  assert.equal((await finished(app, old.runId)).configVersion, 1);
-  assert.deepEqual(seen, [["big", undefined, 1000], ["small", undefined, 1000], ["big", undefined, 1000]]);
-
-  const next = await finished(app, (await createRun(app)).runId);
-  assert.equal(next.configVersion, 2);
-  assert.match(next.error!, /Turn limit exceeded: 1/);
-  assert.deepEqual(seen[3], ["big", "high", 777]);
-});
-
-test("the number of retries comes from the pinned version", async () => {
-  await newDatabase();
-  const app = await start(() => say("conclusion"), makeConfig(), { pool: false });
-  await createRun(app);
-  await edit(app, { queue: { ...app.configs.current.config.queue, maxAttempts: 1 } });
-  await createRun(app);
-  const outcomes = [];
-  for (const version of [1, 2]) outcomes.push(await app.queue.fail((await app.queue.claim("agent", "big", version))!, "failure", true));
-  assert.deepEqual(outcomes, ["retry", "failed"]);
-});
-
-test("editing the pool does not change the number, models or providers of agents of a running session", async () => {
-  await newDatabase();
-  let release!: () => void;
-  const gate = new Promise<void>((r) => (release = r));
-  const app = await start(async (req) => {
-    if (!isOrchestrator(req)) {
-      await sleep(300);
-      return say("part");
-    }
-    if (results(req).length) return say("conclusion");
-    await gate;
-    return spawn(3);
-  });
-  const { runId, taskId } = await createRun(app);
-  await until(async () => (await app.db.getRepository(Task).findOneByOrFail({ id: taskId })).status === "running", "the orchestrator is running");
-  const pool = [{ name: "big", provider: "anthropic", model: "big", count: 1 }];
-  assert.equal((await edit(app, { pool, subAgents: { defaultModel: "big" } })).statusCode, 200);
-  const both = ["big@v1-1", "big@v2-1", "small@v1-1", "small@v1-2", "small@v1-3"];
-  await until(async () => (await agentIds(app)).join() === both.join(), "each version has its own agents");
-  release();
-  await until(async () => (await app.db.getRepository(Task).countBy({ parentId: taskId, status: "running" })) === 3, "three sub-agents at once");
-  const tasks = await app.db.getRepository(Task).findBy({ runId });
-  assert.ok(tasks.every((t) => t.agentId === null || t.agentId.includes("@v1-")), "only agents of the pinned version work");
-  assert.equal((await finished(app, runId)).status, "completed");
-  await until(async () => (await agentIds(app)).join() === "big@v2-1", "agents of the old version are stopped");
-});
-
-test("lease timings come from the pinned version", async () => {
-  await newDatabase();
-  const app = await start(() => say("conclusion"), makeConfig(), { pool: false });
-  const slow = await createRun(app);
-  await edit(app, { queue: { ...app.configs.current.config.queue, heartbeatMs: 10, staleAfterMs: 30 } });
-  const fast = await createRun(app);
-  for (const version of [1, 2]) assert.ok(await app.queue.claim("agent", "big", version));
-  await app.db.query("UPDATE tasks SET heartbeat_at = now() - interval '200 milliseconds'");
-  await app.queue.reapStale();
-  const statusOf = async (id: string) => (await app.db.getRepository(Task).findOneByOrFail({ id })).status;
-  assert.deepEqual([await statusOf(slow.taskId), await statusOf(fast.taskId)], ["running", "queued"]);
-});
-
-test("API: saving the config validates the data and does not overwrite another edit", async () => {
-  await newDatabase();
-  const app = await start(() => say("conclusion"), makeConfig(), { pool: false });
-  const limits = (maxTurns: number) => ({ limits: { maxTurns, maxTokens: 1000 } });
-  assert.equal((await edit(app, limits(0))).statusCode, 400);
-  assert.equal((await edit(app, { subAgents: { defaultModel: "missing" } })).statusCode, 400);
-  assert.equal((await edit(app, { server: { host: "0.0.0.0", port: 1 } })).statusCode, 400);
-  assert.match((await edit(app, { orchestrator: { ...app.configs.current.config.orchestrator, role: "missing" } })).json().error, /There is no orchestrator role/);
-  assert.deepEqual((await edit(app, {})).json(), { version: 1 }, "no new version without changes");
-
-  const answers = await Promise.all([5, 6, 7].map((n) => edit(app, limits(n), 1)));
-  assert.deepEqual(answers.map((r) => r.statusCode).sort((a, b) => a - b), [200, 409, 409]);
-  const versions = (await app.api.inject("/api/config/versions")).json();
-  assert.deepEqual(versions.map((v: any) => [v.version, v.runs]), [[2, 0], [1, 0]]);
-  assert.equal((await app.api.inject("/api/config/versions/1")).json().config.limits.maxTurns, 10);
-  assert.equal((await app.api.inject("/api/config/versions/9")).statusCode, 404);
-  assert.equal((await app.api.inject("/api/config")).json().version, 2);
-});
-
-test("versions are stored in the database and survive a restart, the initial config is only for an empty database", async () => {
-  await newDatabase();
-  const first = await start(() => say("conclusion"), makeConfig(), { pool: false });
-  await edit(first, { limits: { maxTurns: 5, maxTokens: 1000 } });
-  await first.db.query("INSERT INTO runs (prompt) VALUES ('before the update')");
-  await apps.splice(0)[0]!.stop();
-  const second = await start(() => say("conclusion"), makeConfig({ limits: { maxTurns: 7, maxTokens: 1000 } }), { pool: false });
-  assert.deepEqual([second.configs.current.version, second.configs.current.config.limits.maxTurns], [2, 5]);
-  assert.equal((await second.db.getRepository(Run).findOneByOrFail({ prompt: "before the update" })).configVersion, 2);
-});
-
-test("an edit on one server reaches the other", async () => {
-  await newDatabase();
-  const a = await start(() => say("conclusion"));
-  process.env.INSTANCE_ID = "second";
-  const b = await start(() => say("conclusion")).finally(() => delete process.env.INSTANCE_ID);
-  await edit(a, { limits: { maxTurns: 5, maxTokens: 1000 } });
-  await until(async () => b.configs.current.version === 2, "the version on the second server");
-});
-
-test("two servers on one database execute each task exactly once", async () => {
-  await newDatabase();
-  const done = new Map<string, number>();
-  const script: Script = async (req) => {
-    if (isOrchestrator(req)) return results(req).length ? say("conclusion") : spawn(3);
-    await sleep(5);
-    return say("part");
-  };
-  const a = await start(script);
-  process.env.INSTANCE_ID = "second";
-  const b = await start(script).finally(() => delete process.env.INSTANCE_ID);
-  const runs = await Promise.all(Array.from({ length: 12 }, () => createRun(a)));
-  for (const { runId } of runs) assert.equal((await finished(b, runId)).status, "completed");
-  const tasks = await a.db.getRepository(Task).find();
-  assert.equal(tasks.length, 48);
-  for (const t of tasks) done.set(t.status, (done.get(t.status) ?? 0) + 1);
-  assert.deepEqual([...done], [["completed", 48]]);
-  assert.equal(tasks.reduce((sum, t) => sum + t.outputTokens, 0), 12 * (2 + 3) * 5);
+  let calls = 0;
+  const app = await start(() => (calls++, spawn(4)));
+  assert.match((await finished(app, (await createRun(app)).runId)).error!, /Turn limit exceeded: 20/);
+  assert.equal(calls, 20);
 });
 
 test("API: input validation, creating and reading a run", async () => {
@@ -397,7 +142,7 @@ test("API: input validation, creating and reading a run", async () => {
   const { api, db } = await start(() => say("conclusion"));
   const post = (payload: object) => api.inject({ method: "POST", url: "/api/runs", payload });
   assert.equal((await post({ prompt: " " })).statusCode, 400);
-  assert.equal((await post({ prompt: "x", model: "missing" })).statusCode, 400);
+  assert.equal((await post({ prompt: "x", model: "big" })).statusCode, 400, "the model comes only from the config");
   assert.equal((await api.inject("/api/runs/not-uuid")).statusCode, 400);
   assert.equal((await api.inject(`/api/runs/${randomUUID()}`)).statusCode, 404);
 
@@ -428,6 +173,17 @@ test("API: run history goes from newest to oldest, with a limit and search", asy
   assert.deepEqual(await list({ q: "_" }), [["third_task"], false]);
   assert.deepEqual(await list({ q: "\\" }), [[], false]);
   assert.equal((await api.inject("/api/runs?limit=0")).statusCode, 400);
+});
+
+test("API: model lists are available without the CLIs", async () => {
+  await newDatabase();
+  const app = await createApp({ roles: loadRoles(), databaseUrl, mock: true, quiet: true });
+  apps.push(app);
+  const lists = (await app.api.inject("/api/models")).json();
+  const { orchestrator, subAgents } = app.configs.current.config;
+  assert.ok(lists[orchestrator.provider].includes(orchestrator.model));
+  assert.ok(lists[subAgents.provider].includes(subAgents.model));
+  assert.ok(lists["codex-cli"].length > 0);
 });
 
 test("migrations match the entities", async () => {

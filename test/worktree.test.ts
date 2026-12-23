@@ -1,22 +1,27 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseEnv, promisify } from "node:util";
 import pgClient from "pg";
-import { openPostgres } from "./support.ts";
+import { openPostgres, randomFirstPort } from "./support.ts";
+import { withLock } from "../scripts/lib/postgres.ts";
 
 const run = promisify(execFile);
 const script = (name: string) => fileURLToPath(new URL(`../scripts/${name}.ts`, import.meta.url));
 const tsx = import.meta.resolve("tsx");
 
 const tag = `test-${randomBytes(4).toString("hex")}`;
-const [runSearch, darkTheme, keepWork, broken] = ["run-search", "dark-theme", "keep-work", "broken"].map((name) => `${tag}-${name}`) as [string, string, string, string];
+const slugOf = (name: string) => `${tag}-${name}`;
+const [runSearch, darkTheme, keepWork, broken] = ["run-search", "dark-theme", "keep-work", "broken"].map(slugOf) as [string, string, string, string];
+const firstPort = randomFirstPort();
 const databaseOf = (slug: string) => `pipe_wt_${slug.replaceAll("-", "_")}`;
 
 let pg: Awaited<ReturnType<typeof openPostgres>>;
@@ -29,7 +34,7 @@ const commit = (dir: string, message: string) => {
   execFileSync("git", ["-C", dir, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", message]);
 };
 const worktree = (...args: string[]) =>
-  run(process.execPath, ["--import", tsx, script("worktree"), ...args], { cwd: repo, env: { ...process.env, DATABASE_URL: databaseUrl } });
+  run(process.execPath, ["--import", tsx, script("worktree"), ...args], { cwd: repo, env: { ...process.env, DATABASE_URL: databaseUrl, WORKTREE_FIRST_PORT: String(firstPort) } });
 const pathOf = (slug: string) => join(repo, ".claude", "worktrees", slug);
 const envOf = (slug: string) => parseEnv(readFileSync(join(pathOf(slug), ".env"), "utf8"));
 const writeSeed = (command: string) => {
@@ -75,6 +80,7 @@ test("a worktree gets a branch, its own database and port, and is removed comple
   assert.equal(readFileSync(join(pathOf(runSearch), "seeded"), "utf8"), first.DATABASE_URL);
   assert.equal(first.CLAUDE_BIN, "/opt/claude");
   assert.notEqual(first.PORT, second.PORT);
+  for (const { PORT } of [first, second]) assert.ok(Number(PORT) >= firstPort && Number(PORT) < firstPort + 900);
 
   await worktree("rm", runSearch);
   await worktree("rm", darkTheme);
@@ -90,9 +96,11 @@ test("cleanup does not lose uncommitted or unmerged work and does not touch a ru
   await assert.rejects(worktree("rm", keepWork), /uncommitted changes/);
   commit(pathOf(keepWork), "feature");
 
-  const server = createServer().listen(Number(envOf(keepWork).PORT), "127.0.0.1");
-  await assert.rejects(worktree("rm", keepWork), /still running on port/);
-  await new Promise((resolve) => server.close(resolve));
+  const server = new pgClient.Client({ connectionString: envOf(keepWork).DATABASE_URL });
+  await server.connect();
+  await assert.rejects(worktree("rm", keepWork), /is in use.*stop the server/s);
+  await server.end();
+  assert.equal(existsSync(pathOf(keepWork)), true);
   assert.deepEqual(await databases(), [databaseOf(keepWork)]);
 
   const { stdout } = await worktree("rm", keepWork);
@@ -100,6 +108,46 @@ test("cleanup does not lose uncommitted or unmerged work and does not touch a ru
   assert.equal(git("show", `feature/${keepWork}:feature.txt`), "work");
   assert.deepEqual(await databases(), []);
   await assert.rejects(worktree("new", keepWork), /already exists/);
+});
+
+test("a foreign process on the port of a worktree does not block its cleanup", async () => {
+  const slug = slugOf("foreign");
+  await worktree("new", slug);
+  const foreign = createServer((socket) => socket.destroy()).listen(0, "127.0.0.1");
+  await once(foreign, "listening");
+  try {
+    const env = readFileSync(join(pathOf(slug), ".env"), "utf8");
+    writeFileSync(join(pathOf(slug), ".env"), env.replace(/^PORT=.*$/m, `PORT=${(foreign.address() as AddressInfo).port}`));
+    await worktree("rm", slug);
+    assert.equal(existsSync(pathOf(slug)), false);
+  } finally {
+    foreign.close();
+  }
+});
+
+test("worktrees created at the same time choose their ports one after another", async () => {
+  const slugs = [slugOf("first"), slugOf("second")] as const;
+  const holder = new pgClient.Client({ connectionString: Object.assign(new URL(databaseUrl), { pathname: "/postgres" }).href });
+  await holder.connect();
+  let created: Promise<unknown> = Promise.resolve();
+  try {
+    await withLock(holder, repo, async () => {
+      let finished = false;
+      created = Promise.all(slugs.map((slug) => worktree("new", slug))).finally(() => (finished = true));
+      created.catch(() => {});
+      const waiting = async () => (await holder.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))")).rows[0].n;
+      while ((await waiting()) < slugs.length) {
+        assert.equal(finished, false, "the ports were chosen without waiting for the lock");
+        await sleep(20);
+      }
+      for (const slug of slugs) assert.equal(existsSync(join(pathOf(slug), ".env")), false);
+    });
+  } finally {
+    await holder.end();
+  }
+  await created;
+  assert.notEqual(envOf(slugs[0]).PORT, envOf(slugs[1]).PORT);
+  for (const slug of slugs) await worktree("rm", slug);
 });
 
 test("a failed creation leaves nothing behind", async () => {

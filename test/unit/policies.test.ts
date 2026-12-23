@@ -8,7 +8,7 @@ import { decisionReply, renderHistory } from "../../src/llm/cli.ts";
 import type { ToolUse } from "../../src/llm/types.ts";
 import { Logger } from "../../src/log/logger.ts";
 import { errorText } from "../../src/shared/text.ts";
-import { checkRoles, loadRoles, parseRole, subAgentModel } from "../../src/roles/roles.ts";
+import { checkRoles, loadRoles, parseRole } from "../../src/roles/roles.ts";
 import { collectResults, planSpawn } from "../../src/agents/tools.ts";
 
 const edit = (change: (config: PoolConfig) => void) => {
@@ -19,17 +19,15 @@ const edit = (change: (config: PoolConfig) => void) => {
 
 test("a contradictory pool config is rejected with a clear reason", () => {
   for (const [change, message] of [
-    [(c) => (c.pool[1]!.model = c.pool[0]!.model), /each model must appear only once/],
-    [(c) => (c.pool[1]!.name = c.pool[0]!.name), /names must be unique/],
-    [(c) => (c.orchestrator.model = "missing"), /orchestrator\.model/],
-    [(c) => (c.subAgents.defaultModel = "missing"), /subAgents\.defaultModel/],
-    [(c) => (c.pool[0]!.subAgentModel = "missing"), /subAgentModel/],
+    [(c) => (c.orchestrator.model = ""), /model/],
+    [(c) => (c.subAgents.provider = "anthropic" as never), /provider/],
+    [(c) => (c.subAgents.maxParallel = 101), /maxParallel/],
     [(c) => (c.queue.staleAfterMs = c.queue.heartbeatMs), /three times/],
   ] satisfies [(config: PoolConfig) => unknown, RegExp][]) assert.throws(() => parsePoolConfig(edit(change)), message);
 });
 
 test("config errors are in English", () => {
-  assert.throws(() => parsePoolConfig(edit((c) => (c.queue.maxAttempts = null as never))), /Invalid input: expected number/);
+  assert.throws(() => parsePoolConfig(edit((c) => (c.queue.retryDelayMs = null as never))), /Invalid input: expected number/);
 });
 
 test("a role description is validated on loading", () => {
@@ -47,22 +45,19 @@ test("a role description is validated on loading", () => {
   }
 });
 
-test("roles are checked against the config, a role model outside the pool is not used", () => {
+test("the orchestrator role must exist and be able to start sub-agents", () => {
   const roles = loadRoles();
   checkRoles(DEFAULT_CONFIG, roles);
-  assert.throws(() => checkRoles(edit((c) => (c.orchestrator.role = "missing")), roles), /There is no orchestrator role/);
-  const analyst = { ...roles.get("analyst")!, model: "missing" };
-  assert.throws(() => checkRoles(DEFAULT_CONFIG, new Map([...roles, ["analyst", analyst]])), /is not in pool/);
-  const [parent] = DEFAULT_CONFIG.pool;
-  assert.equal(subAgentModel(analyst, parent!, DEFAULT_CONFIG), DEFAULT_CONFIG.subAgents.defaultModel);
-  assert.equal(subAgentModel({ ...analyst, model: "gpt-6.2-sol" }, parent!, DEFAULT_CONFIG), "gpt-6.2-sol");
+  for (const role of ["missing", "analyst"]) {
+    assert.throws(() => checkRoles(edit((c) => (c.orchestrator.role = role)), roles), /with the tool spawn_agents/);
+  }
 });
 
 test("an invalid tool call is rejected with an explanation and starts nobody", () => {
   const roles = loadRoles();
   const plan = (input: unknown, patch: { name?: string; role?: string; spawnRounds?: number } = {}) =>
     planSpawn([{ type: "tool_use", id: "1", name: patch.name ?? "spawn_agents", input } as ToolUse], {
-      roles, config: DEFAULT_CONFIG, role: roles.get(patch.role ?? "orchestrator")!, agent: DEFAULT_CONFIG.pool[0]!, spawnRounds: patch.spawnRounds ?? 0,
+      roles, config: DEFAULT_CONFIG, role: roles.get(patch.role ?? "orchestrator")!, spawnRounds: patch.spawnRounds ?? 0,
     });
   const agent = { role: "analyst", title: "t", task: "w" };
   const rejection = (...args: Parameters<typeof plan>) => {
@@ -75,8 +70,7 @@ test("an invalid tool call is rejected with an explanation and starts nobody", (
   assert.match(rejection({ agents: [] }), /Invalid arguments/);
   assert.match(rejection({ agents: [agent] }, { spawnRounds: 3 }), /Spawn limit/);
   assert.match(rejection({ agents: [{ ...agent, role: "orchestrator" }] }), /There is no role "orchestrator"/);
-  assert.match(rejection({ agents: [{ ...agent, model: "missing" }] }), /Model "missing" is not in the pool/);
-  assert.equal(plan({ agents: [{ ...agent, model: "gpt-6.2-sol" }] }).children[0]!.model, "gpt-6.2-sol");
+  assert.equal(plan({ agents: [{ ...agent, model: "other" }] }).children[0]!.model, DEFAULT_CONFIG.subAgents.model);
 });
 
 test("a tool answer is marked as an error only if no agent succeeded", () => {

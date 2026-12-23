@@ -53,10 +53,10 @@ Requests come in through `http`, agents take work through `agents`, and both mee
 |---|---|---|---|
 | `src/main.ts` | process: environment, start, stop | `src/app.ts`, `src/db/`, `src/roles/`, `src/shared/` | |
 | `src/app.ts` | assembly; the only place that creates concrete model providers | `src/agents/`, `src/config/`, `src/db/`, `src/http/`, `src/llm/`, `src/log/`, `src/queue/`, `src/roles/`, `src/shared/` | |
-| `src/http/` | HTTP server; `routes/` has one file per resource with its input schemas | `src/config/`, `src/db/`, `src/queue/`, `src/roles/`, `src/shared/` | |
+| `src/http/` | HTTP server; `routes/` has one file per resource with its input schemas, `interface.ts` serves `public/` | `src/config/`, `src/db/`, `src/queue/`, `src/roles/`, `src/shared/` | |
 | `src/agents/` | execution: `pool.ts` has slots, heartbeat and retries, `runner.ts` the loop of one task, `tools.ts` the policies without I/O | `src/config/`, `src/db/`, `src/llm/types.ts`, `src/queue/`, `src/roles/`, `src/shared/` | `src/log/` |
 | `src/queue/` | `queue.ts` has the queue transactions and is the only place that changes statuses, `transitions.ts` the table of transitions | `src/db/`, `src/shared/` | `src/config/`, `src/log/` |
-| `src/roles/` | agent roles: loading, validation, choice of a model | | `src/config/` |
+| `src/roles/` | agent roles: loading and validation | | `src/config/` |
 | `src/config/` | `schema.ts` has the pool config and its validation, `store.ts` its versions in the database | `src/db/` | |
 | `src/llm/` | model providers behind the `LlmProvider` interface from `types.ts` | | `src/config/` |
 | `src/log/` | event log: console and database | `src/db/`, `src/shared/` | |
@@ -75,7 +75,7 @@ Browser modules without a build step. Features do not know about each other: `ap
 | `public/features/pool/` | counters and agents | `public/shared/` | |
 | `public/features/task/` | task card with the saved dialog | `public/shared/` | |
 | `public/features/logs/` | logs of a session | `public/shared/` | |
-| `public/features/settings/` | config editor: `draft.js` has the data, `form.js` the controls, `autosave.js` the saving, `settings.js` the dialog | `public/shared/` | |
+| `public/features/settings/` | config editor: `draft.js` has the data and its validation, `form.js` the controls, `settings.js` the dialog and saving | `public/shared/` | |
 | `public/shared/` | DOM, API calls, formatting, elements used by several features | | |
 
 ### Scripts
@@ -86,7 +86,7 @@ A file directly in `scripts/` is a command: it reads arguments, calls the steps 
 |---|---|---|---|
 | `scripts/` | commands started by npm, git hooks and Claude Code hooks | `scripts/lib/`, `scripts/policies/`, `src/app.ts`, `src/db/`, `src/llm/`, `src/roles/`, `src/shared/` | |
 | `scripts/policies/` | repository checks run by `lint-policy.mjs`, one per file | `scripts/lib/` | |
-| `scripts/lib/` | git, ports, `.env`, Postgres and files for the commands | `src/db/default-url.ts` | |
+| `scripts/lib/` | git, ports, `.env`, Postgres, the backlog and files for the commands | `src/db/default-url.ts` | |
 
 ## Where new code goes
 
@@ -101,6 +101,6 @@ A file directly in `scripts/` is a command: it reads arguments, calls the steps 
 | a command | a file in `scripts/` and an npm command; reusable steps go to `scripts/lib/` |
 | a repository check | a file in `scripts/policies/`, registered in `scripts/lint-policy.mjs` |
 
-Tests are not modules: `test/unit/` runs without a database, `test/*.test.ts` with Postgres.
+Tests are not modules: `test/unit/` runs without a database, `test/*.test.ts` with Postgres. The levels are described in [testing.md](testing.md).
 
 A new module is justified when the code has its own responsibility and none of the existing ones fits. Add its row to the table first: if the row needs almost every other module, the boundary is in the wrong place.

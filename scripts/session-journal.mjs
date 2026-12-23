@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const MAX_WORDS = 2000;
@@ -29,10 +29,11 @@ function mainRoot() {
   }
 }
 
-function template(date) {
+const localTime = (time) => new Date(time).toLocaleString("sv").slice(0, 16);
+
+function template() {
   return `---
 session: ${sessionId}
-date: ${date}
 topic:
 type: []
 tags: []
@@ -41,14 +42,15 @@ tags: []
 ${SECTIONS.map((title) => `## ${title}\n`).join("\n")}`;
 }
 
-function openJournal() {
+function findJournal() {
   mkdirSync(directory, { recursive: true });
-  const existing = readdirSync(directory).find((name) => name.endsWith(`-${shortId}.md`));
-  if (existing) return { path: join(directory, existing), created: false };
-  const date = new Date().toLocaleDateString("sv");
-  const path = join(directory, `${date}-${shortId}.md`);
-  writeFileSync(path, template(date));
-  return { path, created: true };
+  const name = readdirSync(directory).find((file) => file.endsWith(`-${shortId}.md`));
+  return name && join(directory, name);
+}
+
+function howToCreate() {
+  const path = join(directory, `${localTime(Date.now()).slice(0, 10)}-<topic>-${shortId}.md`);
+  return `${path}, where <topic> is the topic of the session. The hook adds title, created and updated itself. Template:\n${template()}`;
 }
 
 function parse(text) {
@@ -59,16 +61,15 @@ function parse(text) {
     const [title = "", ...lines] = part.split("\n");
     return [title.trim(), lines.join("\n").trim()];
   }));
-  return { date: field("date"), topic: field("topic"), types: list("type"), tags: new Set(list("tags")), sections };
+  return { head, body, field, topic: field("topic"), types: list("type"), tags: new Set(list("tags")), sections };
 }
 
 function problemsOf(text) {
-  const { date, topic, types, tags, sections } = parse(text);
+  const { topic, types, tags, sections } = parse(text);
   const words = text.split(/\s+/).filter(Boolean).length;
   const empty = SECTIONS.filter((title) => !sections.get(title));
   return [
     words > MAX_WORDS && `${words} words, but at most ${MAX_WORDS} are allowed: shorten it`,
-    !/^\d{4}-\d{2}-\d{2}$/.test(date) && "date: a YYYY-MM-DD date is required",
     (!TOPIC.test(topic) || topic.length > MAX_TOPIC_LENGTH) && "topic: English words joined by hyphens are required",
     (types.length === 0 || types.some((type) => !TYPES.includes(type))) && `type: choose from ${TYPES.join(", ")}`,
     (tags.size < MIN_TAGS || tags.size > MAX_TAGS) && `tags: about ten are needed, now ${tags.size}`,
@@ -76,45 +77,71 @@ function problemsOf(text) {
   ].filter(Boolean);
 }
 
-function workSince(updatedAt) {
-  if (!input.transcript_path || !existsSync(input.transcript_path)) return false;
-  let worked = false;
+function readHistory() {
+  const history = { title: "", startedAt: 0, workedAt: 0 };
+  if (!input.transcript_path || !existsSync(input.transcript_path)) return history;
   for (const line of readFileSync(input.transcript_path, "utf8").split("\n")) {
-    if (!line.includes('"tool_use"')) continue;
+    if (history.startedAt && !line.includes('"tool_use"') && !line.includes('"custom-title"')) continue;
     try {
       const entry = JSON.parse(line);
-      if (entry.type !== "assistant" || Date.parse(entry.timestamp) <= updatedAt) continue;
-      worked ||= entry.message.content.some((block) => block.type === "tool_use" && !JSON.stringify(block.input).includes(shortId) && !/turn__|mark_chapter/.test(block.name));
+      const time = Date.parse(entry.timestamp) || 0;
+      history.startedAt ||= time;
+      if (entry.type === "custom-title") history.title = entry.customTitle;
+      if (entry.type === "assistant" && entry.message.content.some(isWork)) history.workedAt = Math.max(history.workedAt, time);
     } catch {
       continue;
     }
   }
-  return worked;
+  return history;
+}
+
+function isWork(block) {
+  return block.type === "tool_use" && !JSON.stringify(block.input).includes(shortId) && !/turn__|mark_chapter/.test(block.name);
+}
+
+function refreshMetadata(path, { title, startedAt }) {
+  const text = readFileSync(path, "utf8");
+  const { head, body, field } = parse(text);
+  if (!head) return text;
+  const { atime, mtime, birthtime } = statSync(path);
+  const metadata = [
+    `session: ${sessionId}`,
+    `title: ${title ? JSON.stringify(title) : field("title")}`,
+    `created: ${startedAt ? localTime(startedAt) : field("created") || localTime(birthtime)}`,
+    `updated: ${localTime(mtime)}`,
+  ];
+  const rest = head.split("\n").filter((line) => !/^(session|title|created|updated|date):/.test(line));
+  const refreshed = `---\n${[...metadata, ...rest].join("\n")}\n---\n${body}`;
+  if (refreshed !== text) {
+    writeFileSync(path, refreshed);
+    utimesSync(path, atime, mtime);
+  }
+  return refreshed;
 }
 
 function start() {
-  const { path } = openJournal();
+  const path = findJournal();
   console.log(
     [
       CHAIN,
-      `Journal of this session: ${path}. Before the last message of every turn that involved work, update all of it, in English:`,
-      `topic (English words joined by hyphens, becomes part of the file name), type (${TYPES.join(", ")}), about ten tags, sections ${SECTIONS.join(", ")}.`,
+      "Before the last message of every turn that involved work, create or update the whole journal of this session, in English:",
+      `topic (a short name of the session: English words joined by hyphens, part of the file name), type (${TYPES.join(", ")}), about ten tags, sections ${SECTIONS.join(", ")}.`,
       "'What to improve' covers both the code and the work of the agent itself: scripts, tests, automation, tools, token usage.",
       `Up to ${MAX_WORDS} words, no secrets or personal data. Look for experience of past sessions by tags: grep -il "<tag>" "${directory}"/*.md`,
+      path ? `Journal of this session: ${path}` : `The journal does not exist yet. A session without work needs none. Create it as ${howToCreate()}`,
     ].join("\n"),
   );
 }
 
 function stop() {
-  const { path, created } = openJournal();
-  const text = readFileSync(path, "utf8");
-  const worked = workSince(created ? 0 : statSync(path).mtimeMs);
-  const untouched = !parse(text).topic;
-  if (untouched && !worked && !workSince(0)) return;
-  const problems = problemsOf(text);
-  if (worked) problems.unshift("work was done after the last update that the journal does not cover");
+  const path = findJournal();
+  const history = readHistory();
+  if (!path && !history.workedAt) return;
+  const text = path ? refreshMetadata(path, history) : "";
+  const problems = path ? problemsOf(text) : ["it does not exist yet"];
+  if (path && history.workedAt > statSync(path).mtimeMs) problems.unshift("work was done after the last update that the journal does not cover");
   if (problems.length > 0) {
-    const message = `Update the session journal ${path}:\n- ${problems.join("\n- ")}`;
+    const message = `Update the session journal ${path ?? howToCreate()}\n- ${problems.join("\n- ")}`;
     if (input.stop_hook_active) console.log(JSON.stringify({ systemMessage: message }));
     else {
       console.error(`${message}\nAfter that, do not repeat the final message, one line is enough.`);
@@ -122,8 +149,8 @@ function stop() {
     }
     return;
   }
-  const { date, topic } = parse(text);
-  const target = join(directory, `${date}-${topic}-${shortId}.md`);
+  const { field, topic } = parse(text);
+  const target = join(directory, `${field("created").slice(0, 10)}-${topic}-${shortId}.md`);
   if (target !== path) renameSync(path, target);
 }
 

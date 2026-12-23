@@ -7,10 +7,11 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { openPostgres } from "./support.ts";
+import { openPostgres, randomFirstPort } from "./support.ts";
 
 const script = fileURLToPath(new URL("../scripts/worktree.ts", import.meta.url));
 const slug = `test-${randomBytes(4).toString("hex")}-guards`;
+const WORKTREE_FIRST_PORT = String(randomFirstPort());
 
 let pg: Awaited<ReturnType<typeof openPostgres>>;
 let databaseUrl: string;
@@ -18,7 +19,7 @@ let repo: string;
 
 const worktree = (args: string[], opts: { cwd?: string; url?: string } = {}) =>
   promisify(execFile)(process.execPath, ["--import", import.meta.resolve("tsx"), script, ...args], {
-    cwd: opts.cwd ?? repo, env: { ...process.env, DATABASE_URL: opts.url ?? databaseUrl },
+    cwd: opts.cwd ?? repo, env: { ...process.env, DATABASE_URL: opts.url ?? databaseUrl, WORKTREE_FIRST_PORT },
   });
 
 before(async () => {

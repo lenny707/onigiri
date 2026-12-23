@@ -5,11 +5,12 @@ import { ConfigStore } from "../src/config/store.ts";
 import { createDataSource } from "../src/db/data-source.ts";
 import { Session } from "../src/db/entities.ts";
 import { Logger } from "../src/log/logger.ts";
-import { LeaseLostError, TaskQueue, type ClaimedTask, type NewSubTask } from "../src/queue/queue.ts";
+import { LeaseLostError, TaskQueue, type AgentKind, type ClaimedTask, type NewSubTask } from "../src/queue/queue.ts";
 import { TRANSITIONS } from "../src/queue/transitions.ts";
 import { makeConfig, openPostgres } from "./support.ts";
 
 const SEEDS = process.env.SEED ? [Number(process.env.SEED)] : Array.from({ length: 20 }, (_, i) => i + 1);
+const PARALLEL_SEEDS = 5;
 const STEPS = 60;
 const USAGE = { inputTokens: 1, outputTokens: 1 };
 
@@ -58,7 +59,7 @@ async function openQueue() {
   const db = await createDataSource(await pg.createDatabase()).initialize();
   await forbidUnknownTransitions(db);
   const config = makeConfig({
-    queue: { pollIntervalMs: 50, heartbeatMs: 1000, staleAfterMs: 600_000, maxAttempts: 3, retryDelayMs: 0 },
+    queue: { pollIntervalMs: 50, heartbeatMs: 1000, staleAfterMs: 600_000, retryDelayMs: 0 },
   });
   const configs = new ConfigStore(db);
   await configs.init(config);
@@ -107,15 +108,15 @@ async function simulate(seed: number, seen: Set<string>) {
   const trace: string[] = [];
 
   const take = () => held.splice(rnd.int(held.length), 1)[0]!;
-  const claim = async (model: string) => {
-    const task = await queue.claim("agent", model);
+  const claim = async (kind: AgentKind) => {
+    const task = await queue.claim("agent", kind);
     if (task) held.push(task);
     return task;
   };
   const operations: Record<string, () => Promise<unknown>> = {
     createRun: async () => runs.push((await queue.createRun("task", "orchestrator", "big")).runId),
-    claimBig: () => claim("big"),
-    claimSmall: () => claim("small"),
+    claimOrchestrator: () => claim("orchestrator"),
+    claimSubAgent: () => claim("sub-agent"),
   };
   const onHeld: Record<string, (task: ClaimedTask) => Promise<unknown>> = {
     saveProgress: async (task) => {
@@ -139,7 +140,7 @@ async function simulate(seed: number, seen: Set<string>) {
   try {
     for (let step = 0; step < STEPS; step++) {
       const names = [
-        ...Object.keys(operations), "claimSmall",
+        ...Object.keys(operations), "claimSubAgent",
         ...(held.length ? [...Object.keys(onHeld), "suspend"] : []),
         ...(runs.length && rnd.int(4) === 0 ? ["cancelRun"] : []),
         ...(lost.length ? ["lateWrite"] : []),
@@ -167,7 +168,7 @@ async function simulate(seed: number, seen: Set<string>) {
     trace.push("drain");
     for (const task of held) await queue.complete(task, "done", sessionOf(task), USAGE);
     for (;;) {
-      const task = (await queue.claim("agent", "small")) ?? (await queue.claim("agent", "big"));
+      const task = (await queue.claim("agent", "sub-agent")) ?? (await queue.claim("agent", "orchestrator"));
       if (!task) break;
       await queue.complete(task, "done", sessionOf(task), USAGE);
     }
@@ -182,7 +183,11 @@ async function simulate(seed: number, seen: Set<string>) {
 
 test("random sequences of operations do not break queue invariants", async () => {
   const seen = new Set<string>();
-  for (const seed of SEEDS) await simulate(seed, seen);
+  const pending = [...SEEDS];
+  const outcomes = await Promise.allSettled(Array.from({ length: PARALLEL_SEEDS }, async () => {
+    for (let seed = pending.shift(); seed !== undefined; seed = pending.shift()) await simulate(seed, seen);
+  }));
+  for (const o of outcomes) if (o.status === "rejected") throw o.reason;
   if (!process.env.SEED) assert.equal(seen.size, 12, `not all operations were checked: ${[...seen].join(", ")}`);
 });
 
@@ -191,9 +196,9 @@ test("simultaneous completion of sub-agents and cancellation leave no stuck runs
   try {
     for (let round = 0; round < 20; round++) {
       const { runId } = await queue.createRun("task", "orchestrator", "big");
-      const root = (await queue.claim("agent", "big"))!;
+      const root = (await queue.claim("agent", "orchestrator"))!;
       await queue.suspend(root, sessionOf(root), subTasks(3), USAGE);
-      const children = await Promise.all([1, 2, 3].map(() => queue.claim("agent", "small")));
+      const children = await Promise.all([1, 2, 3].map(() => queue.claim("agent", "sub-agent")));
       const [a, b, c] = children as [ClaimedTask, ClaimedTask, ClaimedTask];
       const cancel = round % 2 === 1;
       const outcomes = await Promise.allSettled([
@@ -206,7 +211,7 @@ test("simultaneous completion of sub-agents and cancellation leave no stuck runs
         if (o.status === "rejected") assert.ok(cancel && o.reason instanceof LeaseLostError, String(o.reason));
       }
       await checkInvariants(db, `round ${round}`);
-      const resumed = await queue.claim("agent", "big");
+      const resumed = await queue.claim("agent", "orchestrator");
       assert.equal(resumed?.id, cancel ? undefined : root.id);
       if (resumed) await queue.complete(resumed, "conclusion", sessionOf(resumed), USAGE);
     }

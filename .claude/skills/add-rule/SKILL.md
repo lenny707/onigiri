@@ -21,7 +21,7 @@ Take the first row that fits. Text only asks the model, while code guarantees th
 | Is a personal preference of the user, not a matter of this project | memory | the agent's memory, not the repository |
 | Can be checked in the files of the repository | linter rule, policy check, module table or test | `.oxlintrc.json`, `scripts/policies/`, `docs/architecture.md`, `test/` |
 | Forbids a command, tool or file outright | permission `deny` | `.claude/settings.json` |
-| Must happen or be checked at a moment of the session: before a tool call, after an edit, at the end of a turn | hook | `.claude/hooks/`, registered in `.claude/settings.json` |
+| Must happen or be checked at a moment of the session: before a tool call, after an edit, at the end of a turn | hook | a script in `scripts/`, registered in `.claude/settings.json` |
 | Must hold at commit or push for people too | git hook | `.githooks/` |
 | Is a fixed sequence of commands without decisions | script | `scripts/`, with an npm command |
 | Is a procedure with decisions, needed only for some tasks | skill | `.claude/skills/<name>/SKILL.md` |

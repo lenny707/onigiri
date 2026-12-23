@@ -4,7 +4,7 @@ A tool, not a business application: an orchestrator and sub-agents work through 
 
 ## You are one in a line of agents
 
-Other agents worked on this project before you, and others will come after you. Every session keeps a journal in `.claude/sessions/`: a hook gives its path and format at startup, and the Stop hook does not let you finish with an outdated journal. Update it before your last message.
+Other agents worked on this project before you, and others will come after you. Every session keeps a journal in `.claude/sessions/`: a hook gives its name and format at startup, you create the file once there is work to describe, and the Stop hook does not let you finish with an outdated journal. Update it before your last message.
 
 If you had to figure out something basic (architecture, startup, tests), write down in "What to improve" what was missing: a document, a script, a test, a tool. Before an unfamiliar task, look for past experience: `grep -il "<tag>" .claude/sessions/*.md` in the main checkout.
 
@@ -15,6 +15,7 @@ If you had to figure out something basic (architecture, startup, tests), write d
 - `npm run start:mock` — start without a model (needs Postgres: `npm run db` or `npm run db:local`).
 - `npm run dev`, `npm run dev:mock` — the same with a restart when code, roles or `.env` change.
 - `npm run wt:new -- <slug>`, `npm run wt:rm -- <slug>` — create and remove a feature worktree together with its database.
+- `npm run backlog` — tasks from `backlog/` by status and priority, and session journals not reviewed yet.
 
 ## Working on a feature
 
@@ -47,7 +48,7 @@ Before adding, moving or splitting code, read [docs/architecture.md](docs/archit
 4. A finished run has no active tasks, and a running one has an active root task.
 5. Transitions within a run lock the `runs` row first (exceptions: `claim` and `release`).
 6. Session history is immutable: the prompt, tools and messages come from `sessions`, not from the current files.
-7. A config version is immutable, and a run pins it on creation. Only agents of that version execute its tasks, with its timings, limits and retries; `current` is used only for new runs.
+7. A config version is immutable, and a run pins it on creation. Only agents of that version execute its tasks, with its models, spawn limits and timings; `current` is used only for new runs.
 
 Items 1–4 are checked by `test/invariants.test.ts` on random sequences. On failure it prints `SEED=…`; to repeat: `SEED=17 npx tsx --test test/invariants.test.ts`.
 
@@ -57,7 +58,6 @@ Items 1–4 are checked by `test/invariants.test.ts` on random sequences. On fai
 - A new queue operation: a transition in `TRANSITIONS`, a method in `queue.ts`, an operation in `test/invariants.test.ts`.
 - Changing entities: `npm run migration:generate`, then register the migration in `src/db/migrations/index.ts`. Do not edit existing migrations.
 - Limits for pool agents live in code and config versions. The text in `roles/*.md` is a request to the model, not a guarantee.
-- New code comes with tests: the 90% threshold covers `src`, `scripts` and `public`. Do not exclude files or lower the threshold to make the check pass. Do not bypass git hooks (`--no-verify`).
-- If the same mistake happens again, add a test or a linter rule, not a line here.
+- New behavior comes with tests that follow [.claude/rules/tests.md](.claude/rules/tests.md): the 90% threshold covers `src`, `scripts` and `public`. Do not exclude files or lower the threshold to make the check pass. Do not bypass git hooks (`--no-verify`).
 - There are no comments in the code, `npm run lint` checks this; describe non-obvious reasons in [docs/design.md](docs/design.md). Diagrams are in mermaid.
 - Rules on separate topics live in `.claude/rules/`, one file per topic.
