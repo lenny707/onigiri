@@ -48,6 +48,7 @@ test("the policy linter finds Cyrillic text in every kind of repository file", (
   const cyrillic = "\u0442\u0435\u043a\u0441\u0442";
   const checked = ["src/a.ts", "scripts/b.mjs", "roles/c.md", ".claude/rules/d.md", ".claude/hooks/e.sh", ".githooks/pre-push", ".github/workflows/f.yml", "g.json", ".env.example"];
   const skipped = [".env", "h.log", ".claude/settings.local.json", ".claude/sessions/i.md", ".claude/worktrees/j/k.md", "node_modules/l.md", "coverage/m.html"];
+  write("docs/harness.md", "[d](../.claude/rules/d.md) [hook](../.githooks/pre-push)");
   for (const path of [...checked, ...skipped]) write(path, "caf\u00e9 \u2014 \u2192");
   assert.equal(lint().status, 0);
 
@@ -85,6 +86,19 @@ test("the policy linter compares imports with the module tables", () => {
 const link = (id: string) => `[s](../../.claude/sessions/2026-01-01-topic-${id}.md)`;
 const row = (id: string, updated: string, tasks: string) => `| ${link(id).replace("../../", "../")} | ${updated} | ${tasks} |`;
 const task = (status: string, priority: string, rest = "") => `---\nstatus: ${status}\npriority: ${priority}\n---\n# Title ${priority}\n\n## Problem\n\n## Idea\n${rest}`;
+
+test("the policy linter requires every harness element in the list", () => {
+  for (const name of ["src", "test", "scripts", "public"]) mkdirSync(join(root, name));
+  write("src/a.ts", "export {};\n");
+  modules("| `src/` | | | |");
+  const elements = [".claude/rules/a.md", ".claude/skills/b/SKILL.md", ".githooks/pre-commit"];
+  for (const path of [...elements, ".claude/skills/b/references/c.md"]) write(path, "text");
+  write("docs/harness.md", elements.map((path) => `[x](../${path})`).join("\n"));
+  assert.equal(lint().stderr, "");
+
+  write("docs/harness.md", "empty");
+  assert.deepEqual(lint().stderr.trim().split("\n").sort(), elements.map((path) => `${path}: add it to docs/harness.md under its type`));
+});
 
 test("the policy linter checks the fields and session links of backlog tasks", () => {
   for (const name of ["src", "test", "scripts", "public"]) mkdirSync(join(root, name));
