@@ -19,8 +19,8 @@
     "migration:generate": "tsx node_modules/typeorm/cli.js migration:generate -d src/db/data-source.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --type-aware --deny-warnings src test scripts public && node scripts/lint-policy.mjs",
-    "test:unit": "tsx --test test/unit/*.test.ts",
-    "test:integration": "tsx --test test/*.test.ts",
+    "test:unit": "tsx --test --test-timeout=120000 test/unit/*.test.ts",
+    "test:integration": "tsx --test --test-timeout=120000 test/*.test.ts",
     "test": "scripts/coverage.sh",
     "prepare": "git config core.hooksPath .githooks || true",
     "check": "npm run typecheck && npm run lint && npm test"
