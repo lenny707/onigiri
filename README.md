@@ -43,7 +43,7 @@ To clean up, stop its server and run this from the main checkout:
 npm run wt:rm -- run-search
 ```
 
-It drops the database, removes the worktree, and deletes the branch if it is merged into `main`; an unmerged branch is kept. It refuses to run while the server is up or while there are uncommitted changes; `--force` discards those changes. It is safe to repeat after a partial cleanup. Update local `main` first (`git pull --ff-only`), otherwise a branch merged on GitHub still looks unmerged.
+It drops the database, removes the worktree, and deletes the branch if it is merged into `main`; an unmerged branch is kept. It refuses to run while the server or any other client is connected to that database or while there are uncommitted changes; `--force` discards those changes. A foreign process on the port of the worktree does not matter. Several `wt:new` and `wt:rm` commands may run at the same time. It is safe to repeat after a partial cleanup. Update local `main` first (`git pull --ff-only`), otherwise a branch merged on GitHub still looks unmerged.
 
 `npm run db:seed` adds the same test runs to any empty database.
 

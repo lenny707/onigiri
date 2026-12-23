@@ -5,6 +5,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import pg from "pg";
 import { DEFAULT_DATABASE_URL } from "../../src/db/default-url.ts";
 
+const OBJECT_IN_USE = "55006";
+
 export function localDatabaseUrl(serverUrl: string, database: string): string {
   const url = new URL(serverUrl);
   if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) {
@@ -49,6 +51,25 @@ export async function openServer(serverUrl: string, mainRoot: string): Promise<p
     if (client) return client;
   }
   throw new Error(`Postgres did not start, see details in ${logPath}`);
+}
+
+export async function dropUnusedDatabase(client: pg.Client, database: string): Promise<void> {
+  try {
+    await client.query(`DROP DATABASE IF EXISTS ${database}`);
+  } catch (err) {
+    const { code, detail } = err as pg.DatabaseError;
+    if (code !== OBJECT_IN_USE) throw err;
+    throw new Error(`Database ${database} is in use, stop the server of this worktree and close other connections first. ${detail ?? ""}`.trim(), { cause: err });
+  }
+}
+
+export async function withLock<T>(client: pg.Client, name: string, action: () => Promise<T>): Promise<T> {
+  await client.query("SELECT pg_advisory_lock(hashtext($1))", [name]);
+  try {
+    return await action();
+  } finally {
+    await client.query("SELECT pg_advisory_unlock(hashtext($1))", [name]);
+  }
 }
 
 function podmanAvailable(): boolean {
