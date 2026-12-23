@@ -13,8 +13,14 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run db
+      - name: Start Postgres without durability
+        run: |
+          docker run --detach --name postgres \
+            --env POSTGRES_USER=pipe --env POSTGRES_PASSWORD=pipe --env POSTGRES_DB=pipe \
+            --publish 127.0.0.1:5433:5432 \
+            postgres:17-alpine -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+          timeout 60 sh -c 'until docker exec postgres pg_isready --host 127.0.0.1 --username pipe; do sleep 0.2; done'
       - run: npm run check

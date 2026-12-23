@@ -10,6 +10,7 @@ import { TRANSITIONS } from "../src/queue/transitions.ts";
 import { makeConfig, openPostgres } from "./support.ts";
 
 const SEEDS = process.env.SEED ? [Number(process.env.SEED)] : Array.from({ length: 20 }, (_, i) => i + 1);
+const PARALLEL_SEEDS = 5;
 const STEPS = 60;
 const USAGE = { inputTokens: 1, outputTokens: 1 };
 
@@ -182,7 +183,11 @@ async function simulate(seed: number, seen: Set<string>) {
 
 test("random sequences of operations do not break queue invariants", async () => {
   const seen = new Set<string>();
-  for (const seed of SEEDS) await simulate(seed, seen);
+  const pending = [...SEEDS];
+  const outcomes = await Promise.allSettled(Array.from({ length: PARALLEL_SEEDS }, async () => {
+    for (let seed = pending.shift(); seed !== undefined; seed = pending.shift()) await simulate(seed, seen);
+  }));
+  for (const o of outcomes) if (o.status === "rejected") throw o.reason;
   if (!process.env.SEED) assert.equal(seen.size, 12, `not all operations were checked: ${[...seen].join(", ")}`);
 });
 
