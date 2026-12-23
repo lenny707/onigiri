@@ -1,10 +1,51 @@
 # Architecture
 
-How the code is divided into modules, which module may use which, and where new code goes. Reasons behind particular behavior are in the [design notes](design.md); the task flow and states are in the [README](../README.md#architecture).
+How a task is processed, how the code is divided into modules, and where new code goes. Reasons behind particular behavior are in the [design notes](design.md).
+
+## Task flow
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant Q as Postgres queue and sessions
+    participant O as opus-1
+    participant S as sonnet-1..3
+    U->>Q: orchestrator task, Opus model
+    O->>Q: claims task
+    O->>O: decides to call spawn_agents
+    O->>Q: saves session, waits, creates three tasks
+    Note over O: available for other work
+    par in parallel
+        S->>Q: claims tasks for its model
+        S->>Q: writes results
+    end
+    Note over Q: last result queues the orchestrator
+    O->>Q: claims task and reads session and results
+    O->>Q: writes final output
+```
+
+## Task states
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued
+    queued --> running: claimed by an available agent
+    running --> waiting: spawned sub-agents
+    waiting --> queued: all sub-agents finished
+    running --> queued: transient error or stale agent
+    running --> completed: result ready
+    running --> failed: unrecoverable error
+    completed --> [*]
+    failed --> [*]
+```
+
+Any unfinished task can be cancelled (`cancelled`). The `tasks` table stores role, model, prompt, and status. Agents claim work with `FOR UPDATE SKIP LOCKED`; `LISTEN/NOTIFY` signals new work, with one-second polling as a fallback. Pausing, persisting a session, creating child tasks, and moving to `waiting` happen in one transaction. Each model turn is independent; session history is stored in Postgres. Transient errors retry with backoff, and stale tasks return to the queue. Requests above `maxSubAgents` are rejected as a whole.
+
+## Modules
 
 `npm run lint` reads the tables below and compares them with the imports, so they are always current. A path ending in `/` is a directory. A file belongs to the longest matching module and may import that module freely; any other project file it imports must be listed in its row. "Types only" allows `import type`. Finer limits inside a module, such as "no database access in `tools.ts`", are in `.oxlintrc.json`.
 
-## Server
+### Server
 
 Requests come in through `http`, agents take work through `agents`, and both meet only in `queue`. `app.ts` connects everything.
 
@@ -22,7 +63,7 @@ Requests come in through `http`, agents take work through `agents`, and both mee
 | `src/db/` | connection, entities, migrations | | `src/config/`, `src/llm/types.ts`, `src/queue/transitions.ts` |
 | `src/shared/` | small functions without state or knowledge of the project | | |
 
-## Client
+### Client
 
 Browser modules without a build step. Features do not know about each other: `app.js` passes them data and callbacks.
 
@@ -37,7 +78,7 @@ Browser modules without a build step. Features do not know about each other: `ap
 | `public/features/settings/` | config editor: `draft.js` has the data, `form.js` the controls, `autosave.js` the saving, `settings.js` the dialog | `public/shared/` | |
 | `public/shared/` | DOM, API calls, formatting, elements used by several features | | |
 
-## Scripts
+### Scripts
 
 A file directly in `scripts/` is a command: it reads arguments, calls the steps and reports the result.
 
@@ -54,7 +95,7 @@ A file directly in `scripts/` is a command: it reads arguments, calls the steps 
 | an API endpoint | the file of its resource in `src/http/routes/`; a new resource gets a new file, registered in `src/http/server.ts` |
 | a change of a task or run | a method in `src/queue/queue.ts`, called from a route or an agent |
 | a tool or a limit for pool agents | `src/agents/tools.ts` |
-| a model provider | a file in `src/llm/`, registered in `src/app.ts` and `src/config/schema.ts` |
+| a model provider | a file in `src/llm/` that implements `complete` from `types.ts`, registered in `src/app.ts` and `src/config/schema.ts` |
 | a screen or panel | a directory in `public/features/`, connected in `public/app.js` |
 | an element or function needed by two features | `public/shared/` |
 | a command | a file in `scripts/` and an npm command; reusable steps go to `scripts/lib/` |

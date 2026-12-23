@@ -2,7 +2,7 @@
 
 Documentation forms a tree together with the code:
 
-- `README.md` is the entry point for people: what the project is, how to run and use it.
+- `README.md` has only a short description of the project and links to the documents in `docs/`. Installation, configuration, API, architecture and development each have their own document there; nothing about agent rules or processes goes into the README.
 - `docs/` holds concise top-level documents, which link to module-level documents where those exist.
 - Detailed documentation of a module lives inside that module, next to its implementation.
 - Add a document only when it is needed to explain a design or operational behavior. It complements the code and does not reproduce it.
