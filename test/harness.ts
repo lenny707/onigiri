@@ -11,7 +11,7 @@ import { makeConfig, openPostgres } from "./support.ts";
 export type Script = (req: CompletionRequest) => Promise<Completion> | Completion;
 
 let pg: Awaited<ReturnType<typeof openPostgres>>;
-let databaseUrl: string;
+export let databaseUrl: string;
 export const apps: App[] = [];
 
 before(async () => {
@@ -28,7 +28,7 @@ export async function newDatabase() {
 
 export async function start(script: Script, config = makeConfig(), opts: { pool?: boolean } = {}) {
   const provider = { complete: async (req: CompletionRequest) => script(structuredClone({ ...req, signal: undefined }) as any) };
-  const app = await createApp({ initialConfig: config, roles: loadRoles(), databaseUrl, providers: { mock: provider }, quiet: true });
+  const app = await createApp({ initialConfig: config, roles: loadRoles(), databaseUrl, providers: { "claude-cli": provider, "codex-cli": provider }, quiet: true });
   apps.push(app);
   if (opts.pool !== false) await app.pool.start();
   return app;

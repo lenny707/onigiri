@@ -30,6 +30,7 @@ const server = {
   tasks: {} as Record<string, object>,
   logs: [] as object[],
   failNext: null as { status: number; error?: string } | null,
+  models: { "claude-cli": ["claude-opus-5-6", "claude-sonnet-5-6"], "codex-cli": ["gpt-6.3-astra", "gpt-6.2-sol"] } as object | null,
   requests: [] as { path: string; method: string; body: any }[],
 };
 
@@ -45,7 +46,8 @@ function respond(path: string, method: string, body: any): [number, unknown] {
     server.config = body.config;
     return [200, { version: ++server.version }];
   }
-  if (route === "/api/config") return [200, { version: server.version, config: server.config, mock: true, roles: [{ name: "orchestrator" }, { name: "analyst" }] }];
+  if (route === "/api/config") return [200, { version: server.version, config: server.config, mock: true, roles: [{ name: "orchestrator", tools: ["spawn_agents"] }, { name: "analyst", tools: [] }] }];
+  if (route === "/api/models") return server.models ? [200, server.models] : [500, { error: "lists are broken" }];
   if (route === "/api/config/versions") return [200, Array.from({ length: server.version }, (_, i) => ({ version: server.version - i, createdAt: START, runs: 0 }))];
   if (route === `/api/config/versions/${server.version}`) return [200, { version: server.version, config: server.config }];
   if (route.startsWith("/api/config/versions/")) return route.endsWith("/1") ? [200, { version: 1, config: DEFAULT_CONFIG }] : [404, { error: "Config version not found" }];
@@ -96,7 +98,7 @@ before(async () => {
     },
   });
   await import(new URL("app.js", page).href);
-  await until(() => $("#model").options.length > 0, "config loading");
+  await until(() => !$("#mock").hidden, "config loading");
 });
 beforeEach(() => {
   server.requests = [];
@@ -107,7 +109,6 @@ test("the main screen shows the pool, the queue and an empty history", async () 
   assert.match(text("#pool"), /have not started yet/);
   assert.match(text("#work"), /queue is empty/);
   assert.equal($("#mock").hidden, false);
-  assert.equal($("#model").value, DEFAULT_CONFIG.orchestrator.model);
 
   server.queue = [task("q", "queued"), task("w", "running", { startedAt: START }), task("p", "waiting", { startedAt: START })];
   server.agents = [agent("opus-1", { taskId: "w", busySince: START }), agent("opus-2"), agent("old-1", { configVersion: 0, provider: "custom" })];
@@ -129,7 +130,7 @@ test("a submitted task opens its session, an error is shown in the form", async 
 
   submit();
   await until(() => window.location.hash === "#new", "switch to the session");
-  assert.equal(sent("POST", "/api/runs").at(-1)!.body.prompt, "Compare");
+  assert.deepEqual(sent("POST", "/api/runs").at(-1)!.body, { prompt: "Compare" });
   assert.equal($("#prompt").value, "");
   assert.equal($("#new-run").hidden, true);
   await until(() => button("Cancel"), "cancel button");
@@ -209,48 +210,116 @@ test("a missing session from the address is reset, a lost connection is visible"
   await until(() => $("#offline").hidden, "connection recovery");
 });
 
-const settings = (label: string) => $(`#settings [aria-label="${label}"]`);
+const settings = (label: string, scope = "") => $(`#settings ${scope && `[role="group"][aria-label="${scope}"]`} [aria-label="${label}"]`);
 const saved = () => sent("PUT", "/api/config");
 
-test("a config edit is saved automatically and creates a version", async () => {
+const blur = (element: any) => element.dispatchEvent(new window.Event("blur"));
+const error = (label: string, scope = "") => settings(label, scope).parentElement.querySelector(".error-text");
+async function open() {
   $("#edit-config").click();
-  await until(() => $("#settings").open && text(".versions").includes("Version 1"), "settings");
-  input(settings("Number of agents"), "2");
-  assert.match(text(".save-state"), /unsaved/);
-  await until(() => text(".save-state").includes("Saved, version 2"), "saving");
-  assert.equal(saved().at(-1)!.body.config.pool[0].count, 2);
-  assert.equal(saved().at(-1)!.body.baseVersion, 1);
+  await until(() => $("#settings").open && text(".versions").includes("Version 1") && settings("Model", "Orchestrator").options.length > 1, "settings");
+}
+
+test("an edit is sent only by Save, Cancel drops it", async () => {
+  await open();
+  assert.deepEqual([...$("#settings .form-row").children].map((b: any) => b.textContent), ["Save", "Cancel"]);
+  assert.equal(button("Save", "#settings").disabled, true);
+  input(settings("Sub-agents at once"), "2");
+  assert.equal(button("Save", "#settings").disabled, false);
+  input(settings("Sub-agents at once"), "3");
+  assert.equal(button("Save", "#settings").disabled, true, "nothing to save after returning the old value");
+  input(settings("Sub-agents at once"), "2");
+  assert.equal($(".save-state").hidden, true);
+  await sleep(100);
+  button("Cancel", "#settings").click();
+  assert.equal($("#settings").open, false);
+  assert.equal(saved().length, 0);
+
+  await open();
+  assert.equal(settings("Sub-agents at once").value, "3");
+  input(settings("Sub-agents at once"), "2");
+  button("Save", "#settings").click();
+  await until(() => !$("#settings").open, "closing after saving");
+  assert.equal(saved().length, 1);
+  assert.equal(saved()[0]!.body.config.subAgents.maxParallel, 2);
+  assert.equal(saved()[0]!.body.baseVersion, 1);
 });
 
-test("pool groups are added, renamed and deleted together with references to them", async () => {
-  button("Add group", "#settings").click();
-  const row = () => $("#settings tbody tr:last-child");
-  const control = (label: string) => row().querySelector(`[aria-label="${label}"]`);
-  input(control("Group name"), "custom");
-  input(control("Provider"), "anthropic", "change");
-  assert.equal(control("Fallback model").disabled, false);
-  control("Fallback model").checked = true;
-  control("Fallback model").dispatchEvent(new window.Event("change"));
-  input(control("Model"), "claude-new");
-  input(control("Effort"), "", "change");
-  const added = DEFAULT_CONFIG.pool.length;
-  for (const label of ["Orchestrator model", "Default sub-agent model"]) input(settings(label), String(added), "change");
-  input($("#settings tbody tr [aria-label='Sub-agent model']"), String(added), "change");
-  await until(() => saved().at(-1)?.body.config.orchestrator.model === "claude-new", "group saving");
-  const { config } = saved().at(-1)!.body;
-  assert.deepEqual(config.pool.at(-1), { name: "custom", provider: "anthropic", model: "claude-new", count: 1, fallbacks: true });
-  assert.equal(config.pool[0].subAgentModel, "claude-new");
+test("a field is checked when focus leaves it, not while typing", async () => {
+  await open();
+  const calls = "Times it can call sub-agents";
+  input(settings(calls), "");
+  assert.equal(error(calls).hidden, true);
+  blur(settings(calls));
+  assert.match(error(calls).textContent, /whole number, 1 or more/);
+  assert.equal(settings(calls).getAttribute("aria-invalid"), "true");
+  assert.equal(error("Sub-agents at once").hidden, true);
+  button("Save", "#settings").click();
+  assert.equal(document.activeElement, settings(calls));
+  input(settings(calls), "7");
+  blur(settings(calls));
+  assert.equal(error(calls).hidden, true);
 
-  input(control("Provider"), "mock", "change");
-  assert.equal(control("Fallback model").checked, false);
-  button("Delete", "#settings tbody tr:last-child").click();
-  await until(() => saved().at(-1)!.body.config.pool.length === added, "group deletion");
-  assert.equal(saved().at(-1)!.body.config.orchestrator.model, "");
-  assert.equal(saved().at(-1)!.body.config.pool[0].subAgentModel, undefined);
+  input(settings("Sub-agents at once"), "101");
+  blur(settings("Sub-agents at once"));
+  assert.match(error("Sub-agents at once").textContent, /from 1 to 100/);
+  assert.equal(saved().length, 0);
+  button("Cancel", "#settings").click();
 });
 
-test("an old version can be viewed and restored", async () => {
-  await until(() => button("Version 1", ".versions"), "version history");
+test("the same parameters of the orchestrator and sub-agents have the same names", async () => {
+  await open();
+  const labels = (scope: string) => [...$(`#settings [aria-label="${scope}"]`).querySelectorAll("label > span:first-child")].map((l: any) => l.textContent);
+  const shared = Object.keys(DEFAULT_CONFIG.orchestrator).filter((key) => key in DEFAULT_CONFIG.subAgents);
+  const names = labels("Orchestrator").filter((label) => labels("Sub-agents").includes(label));
+  assert.deepEqual(names.map((name) => name.toLowerCase()), shared);
+  button("Cancel", "#settings").click();
+});
+
+test("timings are collapsed and open when one of them is wrong", async () => {
+  await open();
+  const timings = $("#settings details");
+  assert.equal(timings.open, false);
+  input(settings("Agent heartbeat"), "20000");
+  blur(settings("Agent heartbeat"));
+  assert.match(error("Agent considered lost after").textContent, /three heartbeats: 60000/);
+  button("Save", "#settings").click();
+  assert.equal(timings.open, true);
+  assert.equal(saved().length, 0);
+  button("Cancel", "#settings").click();
+});
+
+test("models are chosen from the list of the provider", async () => {
+  await open();
+  const options = (label: string, scope: string) => [...settings(label, scope).options].map((o: any) => o.value);
+  assert.deepEqual(options("Role", "Orchestrator"), ["orchestrator"]);
+  assert.deepEqual(options("Model", "Sub-agents"), ["claude-opus-5-6", "claude-sonnet-5-6"]);
+  input(settings("Provider", "Sub-agents"), "codex-cli", "change");
+  assert.deepEqual(options("Model", "Sub-agents"), ["gpt-6.3-astra", "gpt-6.2-sol"]);
+  input(settings("Model", "Sub-agents"), "gpt-6.2-sol", "change");
+  input(settings("Effort", "Sub-agents"), "", "change");
+  button("Save", "#settings").click();
+  await until(() => saved().length === 1, "saving");
+  assert.deepEqual(saved()[0]!.body.config.subAgents, { provider: "codex-cli", model: "gpt-6.2-sol", maxParallel: 2 });
+  await until(() => !$("#settings").open, "closing");
+
+  server.models = { "claude-cli": ["claude-new"], "codex-cli": [] };
+  await open();
+  assert.deepEqual(options("Model", "Orchestrator"), ["claude-opus-5-6", "claude-new"], "a saved model stays selectable");
+  input(settings("Provider", "Orchestrator"), "codex-cli", "change");
+  button("Save", "#settings").click();
+  assert.match(error("Model", "Orchestrator").textContent, /Choose a model/);
+  button("Cancel", "#settings").click();
+
+  server.models = null;
+  $("#edit-config").click();
+  await until(() => text(".save-state").includes("lists are broken"), "model list failure");
+  button("Cancel", "#settings").click();
+});
+
+test("an old version is restored into the form and applied by Save", async () => {
+  server.models = { "claude-cli": ["claude-opus-5-6", "claude-sonnet-5-6"], "codex-cli": [] };
+  await open();
   button("Version 1", ".versions").click();
   await until(() => text("#settings-title").includes("read-only"), "viewing");
   assert.equal($("#settings fieldset").disabled, true);
@@ -259,40 +328,53 @@ test("an old version can be viewed and restored", async () => {
   button("Version 1", ".versions").click();
   await until(() => button("Restore", "#settings"), "restore button");
   button("Restore", "#settings").click();
-  await until(() => saved().length > 0 && text(".save-state").includes("Saved"), "restoring");
-  assert.equal(saved().at(-1)!.body.config.orchestrator.model, DEFAULT_CONFIG.orchestrator.model);
+  assert.equal(button("Save", "#settings").disabled, false);
+  assert.equal(saved().length, 0);
+  button("Save", "#settings").click();
+  await until(() => saved().length === 1 && !$("#settings").open, "restoring");
+  assert.deepEqual(saved()[0]!.body.config, DEFAULT_CONFIG);
 });
 
-test("a conflict, a rejection and a save failure are explained, a failure is retried", async () => {
-  const change = (value: string) => input(settings("Attempts"), value);
+test("a rejection and a conflict are explained and keep the form open", async () => {
+  await open();
+  input(settings("Sub-agents at once"), "5");
   server.failNext = { status: 400, error: "Invalid number" };
-  change("");
+  button("Save", "#settings").click();
   await until(() => text(".save-state").includes("Not saved. Invalid number"), "rejection");
-  assert.equal(saved().at(-1)!.body.config.queue.maxAttempts, null);
-
-  server.failNext = { status: 500 };
-  change("4");
-  await until(() => text(".save-state").includes("retrying"), "failure");
-  await until(() => text(".save-state").includes("Saved"), "retry");
+  assert.equal(settings("Sub-agents at once").value, "5");
 
   server.failNext = { status: 409, error: "The config has already changed" };
-  change("5");
+  button("Save", "#settings").click();
   await until(() => button("Load the current version", "#settings"), "conflict");
   button("Load the current version", "#settings").click();
-  await until(() => text(".save-state").includes("Current version"), "loading the current version");
-  assert.equal(settings("Attempts").value, "4");
+  await until(() => settings("Sub-agents at once").value === "3", "loading the current version");
 });
 
-test("closing and leaving the page do not lose an edit, a foreign version is picked up", async () => {
-  input(settings("Attempts"), "6");
-  const leaving = new window.Event("beforeunload", { cancelable: true });
-  window.dispatchEvent(leaving);
-  assert.equal(leaving.defaultPrevented, true);
-  await until(() => saved().at(-1)?.body.config.queue.maxAttempts === 6 && text(".save-state").includes("Saved"), "saving on leave");
-  server.config = { ...server.config, queue: { ...server.config.queue, maxAttempts: 9 } };
-  server.version++;
-  await until(() => settings("Attempts").value === "9", "foreign version");
+test("unsaved changes survive a click outside and a foreign version, leaving the page warns about them", async () => {
+  const leave = () => {
+    const leaving = new window.Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    return leaving.defaultPrevented;
+  };
+  const publish = (maxParallel: number) => {
+    server.config = { ...server.config, subAgents: { ...server.config.subAgents, maxParallel } };
+    server.version++;
+  };
+  assert.equal(leave(), false);
+  publish(9);
+  await until(() => settings("Sub-agents at once").value === "9", "foreign version");
+
+  input(settings("Sub-agents at once"), "6");
+  assert.equal(leave(), true);
+  const loaded = sent("GET", "/api/config").length;
+  publish(8);
+  await until(() => sent("GET", "/api/config").length > loaded, "second foreign version");
+  $("#settings").dispatchEvent(new window.Event("click"));
+  assert.equal($("#settings").open, true);
+  assert.equal(settings("Sub-agents at once").value, "6");
   $("#settings form").dispatchEvent(new window.Event("submit", { cancelable: true }));
+
+  input(settings("Sub-agents at once"), "9");
   $("#settings").dispatchEvent(new window.Event("click"));
   assert.equal($("#settings").open, false);
 });

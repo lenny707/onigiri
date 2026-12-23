@@ -19,7 +19,7 @@ function fake(body: string) {
 const config = DEFAULT_CONFIG;
 const roles = loadRoles();
 const request = (role: string, signal = new AbortController().signal): CompletionRequest => ({
-  agent: config.pool[0]!, maxTokens: 1, system: roles.get(role)!.prompt, tools: buildTools(roles.get(role)!, roles, config),
+  agent: config.orchestrator, system: roles.get(role)!.prompt, tools: buildTools(roles.get(role)!, roles, config),
   messages: [{ role: "user", content: "task" }], signal,
 });
 

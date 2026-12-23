@@ -15,7 +15,7 @@ Requests come in through `http`, agents take work through `agents`, and both mee
 | `src/http/` | HTTP server; `routes/` has one file per resource with its input schemas | `src/config/`, `src/db/`, `src/queue/`, `src/roles/`, `src/shared/` | |
 | `src/agents/` | execution: `pool.ts` has slots, heartbeat and retries, `runner.ts` the loop of one task, `tools.ts` the policies without I/O | `src/config/`, `src/db/`, `src/llm/types.ts`, `src/queue/`, `src/roles/`, `src/shared/` | `src/log/` |
 | `src/queue/` | `queue.ts` has the queue transactions and is the only place that changes statuses, `transitions.ts` the table of transitions | `src/db/`, `src/shared/` | `src/config/`, `src/log/` |
-| `src/roles/` | agent roles: loading, validation, choice of a model | | `src/config/` |
+| `src/roles/` | agent roles: loading and validation | | `src/config/` |
 | `src/config/` | `schema.ts` has the pool config and its validation, `store.ts` its versions in the database | `src/db/` | |
 | `src/llm/` | model providers behind the `LlmProvider` interface from `types.ts` | | `src/config/` |
 | `src/log/` | event log: console and database | `src/db/`, `src/shared/` | |
@@ -34,7 +34,7 @@ Browser modules without a build step. Features do not know about each other: `ap
 | `public/features/pool/` | counters and agents | `public/shared/` | |
 | `public/features/task/` | task card with the saved dialog | `public/shared/` | |
 | `public/features/logs/` | logs of a session | `public/shared/` | |
-| `public/features/settings/` | config editor: `draft.js` has the data, `form.js` the controls, `autosave.js` the saving, `settings.js` the dialog | `public/shared/` | |
+| `public/features/settings/` | config editor: `draft.js` has the data and its validation, `form.js` the controls, `settings.js` the dialog and saving | `public/shared/` | |
 | `public/shared/` | DOM, API calls, formatting, elements used by several features | | |
 
 ## Scripts

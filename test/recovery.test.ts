@@ -25,7 +25,7 @@ test("the task of a dead agent returns to the queue, and its late write is rejec
   await newDatabase();
   const app = await start(() => say("conclusion"), makeConfig(), { pool: false });
   const { runId } = await createRun(app);
-  const dead = (await app.queue.claim("dead", "big"))!;
+  const dead = (await app.queue.claim("dead", "orchestrator"))!;
   await sleep(450);
   await app.pool.start();
   assert.equal((await finished(app, runId)).output, "conclusion");
@@ -47,7 +47,7 @@ test("a paused session survives a server restart and a config edit", async () =>
   const first = await start(script);
   const { runId, taskId } = await createRun(first);
   await until(async () => (await first.db.getRepository(Task).findOneByOrFail({ id: taskId })).status === "waiting", "pause");
-  await edit(first, { orchestrator: { role: "orchestrator", model: "big", maxSubAgents: 1, maxSpawnRounds: 1 } });
+  await edit(first, { subAgents: { ...first.configs.current.config.subAgents, maxParallel: 1 } });
   await apps.splice(apps.indexOf(first), 1)[0]!.stop();
 
   const second = await start(script);

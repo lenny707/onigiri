@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { createApp } from "../src/app.ts";
 import { Agent, Run, Session, Task } from "../src/db/entities.ts";
 import { FatalError, type CompletionRequest, type ToolResult } from "../src/llm/types.ts";
-import { createRun, finished, isOrchestrator, newDatabase, results, say, spawn, start, until } from "./harness.ts";
+import { loadRoles } from "../src/roles/roles.ts";
+import { apps, createRun, databaseUrl, finished, isOrchestrator, newDatabase, results, say, spawn, start, until } from "./harness.ts";
 import { makeConfig } from "./support.ts";
 
 test("the orchestrator pauses, frees its agent and continues with the results", async () => {
@@ -23,7 +25,7 @@ test("the orchestrator pauses, frees its agent and continues with the results", 
 
   await until(async () => (await app.db.getRepository(Task).findOneByOrFail({ id: taskId })).status === "waiting", "pause");
   await until(async () => (await app.db.getRepository(Task).countBy({ parentId: taskId, status: "running" })) === 3, "three sub-agents running");
-  await until(async () => (await app.db.getRepository(Agent).findOneByOrFail({ id: "big@v1-1" })).taskId === null, "the orchestrator agent is idle");
+  await until(async () => (await app.db.getRepository(Agent).findOneByOrFail({ id: "orchestrator@v1-1" })).taskId === null, "the orchestrator agent is idle");
   assert.equal((await app.db.getRepository(Session).findOneByOrFail({ taskId })).messages.length, 2);
 
   release();
@@ -39,33 +41,29 @@ test("the orchestrator pauses, frees its agent and continues with the results", 
   assert.equal((await app.db.getRepository(Task).findOneByOrFail({ id: taskId })).inputTokens, 20);
 });
 
-test("one agent for everything: the pause prevents a deadlock", async () => {
+test("one sub-agent slot is enough for several sessions: the pause prevents a deadlock", async () => {
   await newDatabase();
-  const config = makeConfig({
-    subAgents: { defaultModel: "big" },
-    pool: [{ name: "solo", provider: "mock", model: "big", count: 1 }],
-  });
-  const app = await start((req) => (!isOrchestrator(req) ? say("part") : results(req).length ? say("conclusion") : spawn(3)), config);
-  assert.equal((await finished(app, (await createRun(app)).runId)).status, "completed");
+  const config = makeConfig({ subAgents: { provider: "claude-cli", model: "small", maxParallel: 1 } });
+  const app = await start((req) => (!isOrchestrator(req) ? say("part") : results(req).length ? say("conclusion") : spawn(1)), config);
+  const runs = await Promise.all([1, 2, 3].map(() => createRun(app)));
+  for (const { runId } of runs) assert.equal((await finished(app, runId)).status, "completed");
 });
 
-test("sub-agents get the model set for the chosen orchestrator model", async () => {
+test("the orchestrator and sub-agents on the same model keep their own effort", async () => {
   await newDatabase();
+  const settings = { provider: "codex-cli", model: "same" };
   const config = makeConfig({
-    pool: [
-      { name: "big", provider: "mock", model: "big", count: 1 },
-      { name: "small", provider: "mock", model: "small", count: 1 },
-      { name: "other-big", provider: "mock", model: "other-big", count: 1, subAgentModel: "other-small" },
-      { name: "other-small", provider: "mock", model: "other-small", count: 1 },
-    ],
+    orchestrator: { role: "orchestrator", ...settings, effort: "high", maxSpawnRounds: 1 },
+    subAgents: { ...settings, effort: "low", maxParallel: 2 },
   });
-  const app = await start((req) => (!isOrchestrator(req) ? say("part") : results(req).length ? say("conclusion") : spawn(1)), config);
-  for (const [model, expected] of [["big", "small"], ["other-big", "other-small"]] as const) {
-    const { runId } = await app.queue.createRun("task", "orchestrator", model);
-    assert.equal((await finished(app, runId)).status, "completed");
-    const tasks = await app.db.getRepository(Task).findBy({ runId });
-    assert.deepEqual(tasks.map((t) => t.model).sort(), [model, expected].sort());
-  }
+  const seen: [boolean, string | undefined][] = [];
+  const app = await start((req) => {
+    seen.push([isOrchestrator(req), req.agent.effort]);
+    return !isOrchestrator(req) ? say("part") : results(req).length ? say("conclusion") : spawn(2);
+  }, config);
+  const { runId } = await app.queue.createRun("task", "orchestrator", "same");
+  assert.equal((await finished(app, runId)).status, "completed");
+  assert.deepEqual(seen, [[true, "high"], [false, "low"], [false, "low"], [true, "high"]]);
 });
 
 test("a request over the limit is rejected, the model gets an explanation and continues", async () => {
@@ -131,12 +129,20 @@ test("an answer cut off by max_tokens is not executed", async () => {
   assert.equal(await app.db.getRepository(Task).countBy({ runId }), 1);
 });
 
+test("a task that never finishes is stopped by the turn limit", async () => {
+  await newDatabase();
+  let calls = 0;
+  const app = await start(() => (calls++, spawn(4)));
+  assert.match((await finished(app, (await createRun(app)).runId)).error!, /Turn limit exceeded: 20/);
+  assert.equal(calls, 20);
+});
+
 test("API: input validation, creating and reading a run", async () => {
   await newDatabase();
   const { api, db } = await start(() => say("conclusion"));
   const post = (payload: object) => api.inject({ method: "POST", url: "/api/runs", payload });
   assert.equal((await post({ prompt: " " })).statusCode, 400);
-  assert.equal((await post({ prompt: "x", model: "missing" })).statusCode, 400);
+  assert.equal((await post({ prompt: "x", model: "big" })).statusCode, 400, "the model comes only from the config");
   assert.equal((await api.inject("/api/runs/not-uuid")).statusCode, 400);
   assert.equal((await api.inject(`/api/runs/${randomUUID()}`)).statusCode, 404);
 
@@ -167,6 +173,17 @@ test("API: run history goes from newest to oldest, with a limit and search", asy
   assert.deepEqual(await list({ q: "_" }), [["third_task"], false]);
   assert.deepEqual(await list({ q: "\\" }), [[], false]);
   assert.equal((await api.inject("/api/runs?limit=0")).statusCode, 400);
+});
+
+test("API: model lists are available without the CLIs", async () => {
+  await newDatabase();
+  const app = await createApp({ roles: loadRoles(), databaseUrl, mock: true, quiet: true });
+  apps.push(app);
+  const lists = (await app.api.inject("/api/models")).json();
+  const { orchestrator, subAgents } = app.configs.current.config;
+  assert.ok(lists[orchestrator.provider].includes(orchestrator.model));
+  assert.ok(lists[subAgents.provider].includes(subAgents.model));
+  assert.ok(lists["codex-cli"].length > 0);
 });
 
 test("migrations match the entities", async () => {
