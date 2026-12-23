@@ -27,7 +27,7 @@ test("a contradictory pool config is rejected with a clear reason", () => {
 });
 
 test("config errors are in English", () => {
-  assert.throws(() => parsePoolConfig(edit((c) => (c.queue.maxAttempts = null as never))), /Invalid input: expected number/);
+  assert.throws(() => parsePoolConfig(edit((c) => (c.queue.retryDelayMs = null as never))), /Invalid input: expected number/);
 });
 
 test("a role description is validated on loading", () => {

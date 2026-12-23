@@ -257,7 +257,6 @@ test("a session runs on its pinned config version, a new one on the changed vers
   await until(async () => (await app.db.getRepository(Task).findOneByOrFail({ id: old.taskId })).status === "waiting", "pause");
 
   const saved = await edit(app, {
-    limits: { maxTurns: 1 },
     orchestrator: { ...app.configs.current.config.orchestrator, model: "bigger", effort: "high" },
   });
   assert.deepEqual(saved.json(), { version: 2 });
@@ -268,19 +267,28 @@ test("a session runs on its pinned config version, a new one on the changed vers
 
   const next = await finished(app, (await createRun(app)).runId);
   assert.equal(next.configVersion, 2);
-  assert.match(next.error!, /Turn limit exceeded: 1/);
+  assert.equal(next.status, "completed");
   assert.deepEqual(seen[3], ["bigger", "high"]);
 });
 
-test("the number of retries comes from the pinned version", async () => {
+test("the delay before a retry comes from the pinned version", async () => {
   await newDatabase();
   const app = await start(() => say("conclusion"), makeConfig(), { pool: false });
   await createRun(app);
-  await edit(app, { queue: { ...app.configs.current.config.queue, maxAttempts: 1 } });
+  await edit(app, { queue: { ...app.configs.current.config.queue, retryDelayMs: 60_000 } });
   await createRun(app);
-  const outcomes = [];
-  for (const version of [1, 2]) outcomes.push(await app.queue.fail((await app.queue.claim("agent", "orchestrator", version))!, "failure", true));
-  assert.deepEqual(outcomes, ["retry", "failed"]);
+  for (const version of [1, 2]) await app.queue.fail((await app.queue.claim("agent", "orchestrator", version))!, "failure", true);
+  await sleep(50);
+  assert.ok(await app.queue.claim("agent", "orchestrator", 1));
+  assert.equal(await app.queue.claim("agent", "orchestrator", 2), null);
+});
+
+test("a task that never finishes is stopped by the turn limit", async () => {
+  await newDatabase();
+  let calls = 0;
+  const app = await start(() => (calls++, spawn(4)));
+  assert.match((await finished(app, (await createRun(app)).runId)).error!, /Turn limit exceeded: 20/);
+  assert.equal(calls, 20);
 });
 
 test("editing the pool does not change the number, models or providers of agents of a running session", async () => {
@@ -326,19 +334,19 @@ test("lease timings come from the pinned version", async () => {
 test("API: saving the config validates the data and does not overwrite another edit", async () => {
   await newDatabase();
   const app = await start(() => say("conclusion"), makeConfig(), { pool: false });
-  const limits = (maxTurns: number) => ({ limits: { maxTurns } });
-  assert.equal((await edit(app, limits(0))).statusCode, 400);
+  const delay = (retryDelayMs: number) => ({ queue: { ...app.configs.current.config.queue, retryDelayMs } });
+  assert.equal((await edit(app, delay(-1))).statusCode, 400);
   assert.equal((await edit(app, { subAgents: { provider: "anthropic", model: "small", maxParallel: 1 } })).statusCode, 400);
   assert.equal((await edit(app, { server: { host: "0.0.0.0", port: 1 } })).statusCode, 400);
   assert.match((await edit(app, { orchestrator: { ...app.configs.current.config.orchestrator, role: "analyst" } })).json().error, /no role "analyst" with the tool spawn_agents/);
   assert.match((await edit(app, { queue: { ...app.configs.current.config.queue, staleAfterMs: 100 } })).json().error, /at least three times/);
   assert.deepEqual((await edit(app, {})).json(), { version: 1 }, "no new version without changes");
 
-  const answers = await Promise.all([5, 6, 7].map((n) => edit(app, limits(n), 1)));
+  const answers = await Promise.all([5, 6, 7].map((n) => edit(app, delay(n), 1)));
   assert.deepEqual(answers.map((r) => r.statusCode).sort((a, b) => a - b), [200, 409, 409]);
   const versions = (await app.api.inject("/api/config/versions")).json();
   assert.deepEqual(versions.map((v: any) => [v.version, v.runs]), [[2, 0], [1, 0]]);
-  assert.equal((await app.api.inject("/api/config/versions/1")).json().config.limits.maxTurns, 10);
+  assert.equal((await app.api.inject("/api/config/versions/1")).json().config.queue.retryDelayMs, 10);
   assert.equal((await app.api.inject("/api/config/versions/9")).statusCode, 404);
   assert.equal((await app.api.inject("/api/config")).json().version, 2);
 });
@@ -346,11 +354,11 @@ test("API: saving the config validates the data and does not overwrite another e
 test("versions are stored in the database and survive a restart, the initial config is only for an empty database", async () => {
   await newDatabase();
   const first = await start(() => say("conclusion"), makeConfig(), { pool: false });
-  await edit(first, { limits: { maxTurns: 5 } });
+  await edit(first, { queue: { ...first.configs.current.config.queue, retryDelayMs: 5 } });
   await first.db.query("INSERT INTO runs (prompt) VALUES ('before the update')");
   await apps.splice(0)[0]!.stop();
-  const second = await start(() => say("conclusion"), makeConfig({ limits: { maxTurns: 7 } }), { pool: false });
-  assert.deepEqual([second.configs.current.version, second.configs.current.config.limits.maxTurns], [2, 5]);
+  const second = await start(() => say("conclusion"), makeConfig({ queue: { ...first.configs.current.config.queue, retryDelayMs: 7 } }), { pool: false });
+  assert.deepEqual([second.configs.current.version, second.configs.current.config.queue.retryDelayMs], [2, 5]);
   assert.equal((await second.db.getRepository(Run).findOneByOrFail({ prompt: "before the update" })).configVersion, 2);
 });
 
@@ -359,7 +367,7 @@ test("an edit on one server reaches the other", async () => {
   const a = await start(() => say("conclusion"));
   process.env.INSTANCE_ID = "second";
   const b = await start(() => say("conclusion")).finally(() => delete process.env.INSTANCE_ID);
-  await edit(a, { limits: { maxTurns: 5 } });
+  await edit(a, { queue: { ...a.configs.current.config.queue, retryDelayMs: 5 } });
   await until(async () => b.configs.current.version === 2, "the version on the second server");
 });
 

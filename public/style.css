@@ -105,8 +105,8 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .task-body { display: grid; gap: 14px; }
 .task-body > div:not(.section-head), .turn { display: grid; gap: 6px; min-width: 0; }
 #settings { width: min(980px, calc(100vw - 32px)); }
-.timings { width: min(560px, calc(100vw - 32px)); }
 .category { padding: 14px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+details.category > :not(summary) { margin-top: 10px; }
 .hint { font-size: .87rem; color: var(--muted); }
 .settings-form { max-width: none; }
 fieldset { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }

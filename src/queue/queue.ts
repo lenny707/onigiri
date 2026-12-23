@@ -8,6 +8,7 @@ import { ACTIVE_STATUSES, TRANSITIONS, type Transition } from "./transitions.ts"
 
 export const QUEUE_CHANNEL = "pipe_queue";
 const RESUMED_PRIORITY = 10;
+const MAX_ATTEMPTS = 3;
 
 export type ClaimedTask = Task & { lockToken: string; agentId: string };
 export type NewSubTask = Pick<Task, "role" | "model" | "title" | "prompt" | "toolUseId" | "position">;
@@ -118,8 +119,8 @@ export class TaskQueue {
         throw err;
       });
       if (!current) return "lost";
-      const { maxAttempts, retryDelayMs } = (await this.configs.forRun(task.runId, tx)).queue;
-      if (retryable && current.attempts < maxAttempts) {
+      const { retryDelayMs } = (await this.configs.forRun(task.runId, tx)).queue;
+      if (retryable && current.attempts < MAX_ATTEMPTS) {
         const delay = retryDelayMs * 2 ** (current.attempts - 1);
         await move(tx, "retry", { id: task.id }, {
           error: clean(error),

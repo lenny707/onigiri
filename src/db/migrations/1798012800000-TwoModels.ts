@@ -5,23 +5,22 @@ interface OldConfig {
     orchestrator: { role: string; model: string; maxSubAgents: number; maxSpawnRounds: number };
     subAgents: { defaultModel: string };
     pool: OldEntry[];
-    queue: object;
-    limits: { maxTurns: number };
+    queue: Record<"pollIntervalMs" | "heartbeatMs" | "staleAfterMs" | "retryDelayMs", number>;
 }
 
 const MAX_PARALLEL = 100;
 
-function convert({ orchestrator, subAgents, pool, queue, limits }: OldConfig) {
+function convert({ orchestrator, subAgents, pool, queue }: OldConfig) {
     const settings = (model: string) => {
         const { provider, effort } = pool.find((entry) => entry.model === model)!;
         return { provider: provider === "codex-cli" ? provider : "claude-cli", model, ...(effort && { effort }) };
     };
     const subAgentModel = pool.find((entry) => entry.model === orchestrator.model)?.subAgentModel ?? subAgents.defaultModel;
+    const { pollIntervalMs, heartbeatMs, staleAfterMs, retryDelayMs } = queue;
     return {
         orchestrator: { role: orchestrator.role, ...settings(orchestrator.model), maxSpawnRounds: orchestrator.maxSpawnRounds },
         subAgents: { ...settings(subAgentModel), maxParallel: Math.min(orchestrator.maxSubAgents, MAX_PARALLEL) },
-        queue,
-        limits: { maxTurns: limits.maxTurns },
+        queue: { pollIntervalMs, heartbeatMs, staleAfterMs, retryDelayMs },
     };
 }
 

@@ -6,6 +6,8 @@ import { ctx, type ClaimedTask, type TaskQueue } from "../queue/queue.ts";
 import type { Roles } from "../roles/roles.ts";
 import { buildTools, collectResults, planSpawn } from "./tools.ts";
 
+const MAX_TURNS = 20;
+
 const toolUses = (content: ContentBlock[]) => content.filter((b): b is ToolUse => b.type === "tool_use");
 const textOf = (content: ContentBlock[]) => content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
 
@@ -18,7 +20,7 @@ export class TaskRunner {
 
     const session = await this.#openSession(task, config);
 
-    while (session.turns < config.limits.maxTurns) {
+    while (session.turns < MAX_TURNS) {
       signal.throwIfAborted();
       const reply = await llm.complete({
         agent,
@@ -72,7 +74,7 @@ export class TaskRunner {
       session.messages.push({ role: "user", content: collectResults(calls, [], rejected) });
       await this.queue.saveProgress(task, session, usage);
     }
-    throw new FatalError(`Turn limit exceeded: ${config.limits.maxTurns}`);
+    throw new FatalError(`Turn limit exceeded: ${MAX_TURNS}`);
   }
 
   async #openSession(task: ClaimedTask, config: PoolConfig): Promise<Session> {

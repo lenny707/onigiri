@@ -69,60 +69,53 @@ export function createForm({ onEdit }) {
     return [...(model ? [] : [["", "choose a model"]]), ...listed.map((m) => [m, m])];
   }
 
-  function modelFields(section, name) {
+  function modelFields(section) {
     const settings = draft[section];
-    const model = choice(`${section}.model`, `${name} model`, modelOptions(settings));
+    const model = choice(`${section}.model`, "Model", modelOptions(settings));
     const refresh = () => fill(model.querySelector("select"), modelOptions(settings), settings.model);
     modelSelects.push(refresh);
     return [
-      choice(`${section}.provider`, `${name} provider`, Object.entries(PROVIDERS), () => {
+      choice(`${section}.provider`, "Provider", Object.entries(PROVIDERS), () => {
         settings.model = models[settings.provider]?.[0];
         refresh();
         showProblems();
       }),
       model,
-      choice(`${section}.effort`, `${name} effort`, [["", "model default"], ...EFFORTS.map((e) => [e, e])]),
+      choice(`${section}.effort`, "Effort", [["", "model default"], ...EFFORTS.map((e) => [e, e])]),
     ];
   }
 
   const category = (title, hint, ...content) =>
-    h("section", { class: "category" }, h("h3", {}, title), h("p", { class: "hint" }, hint), h("div", { class: "fields" }, content));
+    h("section", { class: "category", role: "group", "aria-label": title }, h("h3", {}, title), h("p", { class: "hint" }, hint), h("div", { class: "fields" }, content));
 
   function render(source, { roles, readOnly }) {
     draft = source;
     fields = new Map();
     modelSelects = [];
     checked = new Set();
-    timings = h("dialog", { class: "timings", "aria-labelledby": "timings-title" }, h("div", { class: "task-body" },
-      h("h2", { id: "timings-title" }, "Timings"),
+    timings = h("details", { class: "category" }, h("summary", {}, "Timings"),
       h("p", { class: "hint" }, "All values are in milliseconds. The defaults suit most cases."),
-      h("fieldset", { disabled: readOnly }, h("div", { class: "fields" },
+      h("div", { class: "fields" },
         number("queue.retryDelayMs", "Delay before retry"),
         number("queue.pollIntervalMs", "Queue polling"),
         number("queue.heartbeatMs", "Agent heartbeat"),
-        number("queue.staleAfterMs", "Agent considered lost after"))),
-      h("div", { class: "form-row" }, h("button", { type: "button", onclick: () => timings.close() }, "Done"))));
-    form.replaceChildren(
-      h("fieldset", { disabled: readOnly },
-        category("Orchestrator", "Splits the task between sub-agents, waits for all of them and writes the final answer.",
-          ...modelFields("orchestrator", "Orchestrator"),
-          choice("orchestrator.role", "Orchestrator role", [...new Set([draft.orchestrator.role, ...roles])].map((r) => [r, r])),
-          number("orchestrator.maxSpawnRounds", "Times it can call sub-agents")),
-        category("Sub-agents", "Each one does its part of the task and returns the result to the orchestrator.",
-          ...modelFields("subAgents", "Sub-agent"),
-          number("subAgents.maxParallel", "Sub-agents at once")),
-        category("Limits", "Apply to every task, both of the orchestrator and of a sub-agent.",
-          number("limits.maxTurns", "Turns per task"),
-          number("queue.maxAttempts", "Attempts per task"))),
-      h("div", {}, h("button", { type: "button", onclick: () => timings.showModal() }, "Timings…")),
-      timings);
+        number("queue.staleAfterMs", "Agent considered lost after")));
+    form.replaceChildren(h("fieldset", { disabled: readOnly },
+      category("Orchestrator", "Splits the task between sub-agents, waits for all of them and writes the final answer.",
+        ...modelFields("orchestrator"),
+        choice("orchestrator.role", "Role", [...new Set([draft.orchestrator.role, ...roles])].map((r) => [r, r])),
+        number("orchestrator.maxSpawnRounds", "Times it can call sub-agents")),
+      category("Sub-agents", "Each one does its part of the task and returns the result to the orchestrator.",
+        ...modelFields("subAgents"),
+        number("subAgents.maxParallel", "Sub-agents at once")),
+      timings));
   }
 
   function validate() {
     for (const path of fields.keys()) checked.add(path);
     const [first] = Object.keys(showProblems());
     if (!first) return true;
-    if (TIMINGS.includes(first) && !timings.open) timings.showModal();
+    if (TIMINGS.includes(first)) timings.open = true;
     fields.get(first).control.focus();
     return false;
   }

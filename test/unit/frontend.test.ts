@@ -210,20 +210,26 @@ test("a missing session from the address is reset, a lost connection is visible"
   await until(() => $("#offline").hidden, "connection recovery");
 });
 
-const settings = (label: string) => $(`#settings [aria-label="${label}"]`);
+const settings = (label: string, scope = "") => $(`#settings ${scope && `[role="group"][aria-label="${scope}"]`} [aria-label="${label}"]`);
 const saved = () => sent("PUT", "/api/config");
 
 const blur = (element: any) => element.dispatchEvent(new window.Event("blur"));
-const error = (label: string) => settings(label).parentElement.querySelector(".error-text");
+const error = (label: string, scope = "") => settings(label, scope).parentElement.querySelector(".error-text");
 async function open() {
   $("#edit-config").click();
-  await until(() => $("#settings").open && text(".versions").includes("Version 1") && settings("Orchestrator model").options.length > 1, "settings");
+  await until(() => $("#settings").open && text(".versions").includes("Version 1") && settings("Model", "Orchestrator").options.length > 1, "settings");
 }
 
 test("an edit is sent only by Save, Cancel drops it", async () => {
   await open();
+  assert.deepEqual([...$("#settings .form-row").children].map((b: any) => b.textContent), ["Save", "Cancel"]);
+  assert.equal(button("Save", "#settings").disabled, true);
   input(settings("Sub-agents at once"), "2");
-  assert.match(text(".save-state"), /unsaved/);
+  assert.equal(button("Save", "#settings").disabled, false);
+  input(settings("Sub-agents at once"), "3");
+  assert.equal(button("Save", "#settings").disabled, true, "nothing to save after returning the old value");
+  input(settings("Sub-agents at once"), "2");
+  assert.equal($(".save-state").hidden, true);
   await sleep(100);
   button("Cancel", "#settings").click();
   assert.equal($("#settings").open, false);
@@ -241,17 +247,18 @@ test("an edit is sent only by Save, Cancel drops it", async () => {
 
 test("a field is checked when focus leaves it, not while typing", async () => {
   await open();
-  input(settings("Turns per task"), "");
-  assert.equal(error("Turns per task").hidden, true);
-  blur(settings("Turns per task"));
-  assert.match(error("Turns per task").textContent, /whole number, 1 or more/);
-  assert.equal(settings("Turns per task").getAttribute("aria-invalid"), "true");
-  assert.equal(error("Attempts per task").hidden, true);
+  const calls = "Times it can call sub-agents";
+  input(settings(calls), "");
+  assert.equal(error(calls).hidden, true);
+  blur(settings(calls));
+  assert.match(error(calls).textContent, /whole number, 1 or more/);
+  assert.equal(settings(calls).getAttribute("aria-invalid"), "true");
+  assert.equal(error("Sub-agents at once").hidden, true);
   button("Save", "#settings").click();
-  assert.match(text(".save-state"), /need correction/);
-  input(settings("Turns per task"), "7");
-  blur(settings("Turns per task"));
-  assert.equal(error("Turns per task").hidden, true);
+  assert.equal(document.activeElement, settings(calls));
+  input(settings(calls), "7");
+  blur(settings(calls));
+  assert.equal(error(calls).hidden, true);
 
   input(settings("Sub-agents at once"), "101");
   blur(settings("Sub-agents at once"));
@@ -260,31 +267,37 @@ test("a field is checked when focus leaves it, not while typing", async () => {
   button("Cancel", "#settings").click();
 });
 
-test("timings are in a separate overlay, which opens when a timing is wrong", async () => {
+test("the same parameters of the orchestrator and sub-agents have the same names", async () => {
   await open();
-  button("Timings", "#settings").click();
-  assert.equal($(".timings").open, true);
+  const labels = (scope: string) => [...$(`#settings [aria-label="${scope}"]`).querySelectorAll("label > span:first-child")].map((l: any) => l.textContent);
+  const shared = Object.keys(DEFAULT_CONFIG.orchestrator).filter((key) => key in DEFAULT_CONFIG.subAgents);
+  const names = labels("Orchestrator").filter((label) => labels("Sub-agents").includes(label));
+  assert.deepEqual(names.map((name) => name.toLowerCase()), shared);
+  button("Cancel", "#settings").click();
+});
+
+test("timings are collapsed and open when one of them is wrong", async () => {
+  await open();
+  const timings = $("#settings details");
+  assert.equal(timings.open, false);
   input(settings("Agent heartbeat"), "20000");
   blur(settings("Agent heartbeat"));
   assert.match(error("Agent considered lost after").textContent, /three heartbeats: 60000/);
-  button("Done", ".timings").click();
-  assert.equal($(".timings").open, false);
   button("Save", "#settings").click();
-  assert.equal($(".timings").open, true);
+  assert.equal(timings.open, true);
   assert.equal(saved().length, 0);
-  button("Done", ".timings").click();
   button("Cancel", "#settings").click();
 });
 
 test("models are chosen from the list of the provider", async () => {
   await open();
-  const options = (label: string) => [...settings(label).options].map((o: any) => o.value);
-  assert.deepEqual(options("Orchestrator role"), ["orchestrator"]);
-  assert.deepEqual(options("Sub-agent model"), ["claude-opus-5-6", "claude-sonnet-5-6"]);
-  input(settings("Sub-agent provider"), "codex-cli", "change");
-  assert.deepEqual(options("Sub-agent model"), ["gpt-6.3-astra", "gpt-6.2-sol"]);
-  input(settings("Sub-agent model"), "gpt-6.2-sol", "change");
-  input(settings("Sub-agent effort"), "", "change");
+  const options = (label: string, scope: string) => [...settings(label, scope).options].map((o: any) => o.value);
+  assert.deepEqual(options("Role", "Orchestrator"), ["orchestrator"]);
+  assert.deepEqual(options("Model", "Sub-agents"), ["claude-opus-5-6", "claude-sonnet-5-6"]);
+  input(settings("Provider", "Sub-agents"), "codex-cli", "change");
+  assert.deepEqual(options("Model", "Sub-agents"), ["gpt-6.3-astra", "gpt-6.2-sol"]);
+  input(settings("Model", "Sub-agents"), "gpt-6.2-sol", "change");
+  input(settings("Effort", "Sub-agents"), "", "change");
   button("Save", "#settings").click();
   await until(() => saved().length === 1, "saving");
   assert.deepEqual(saved()[0]!.body.config.subAgents, { provider: "codex-cli", model: "gpt-6.2-sol", maxParallel: 2 });
@@ -292,10 +305,10 @@ test("models are chosen from the list of the provider", async () => {
 
   server.models = { "claude-cli": ["claude-new"], "codex-cli": [] };
   await open();
-  assert.deepEqual(options("Orchestrator model"), ["claude-opus-5-6", "claude-new"], "a saved model stays selectable");
-  input(settings("Orchestrator provider"), "codex-cli", "change");
+  assert.deepEqual(options("Model", "Orchestrator"), ["claude-opus-5-6", "claude-new"], "a saved model stays selectable");
+  input(settings("Provider", "Orchestrator"), "codex-cli", "change");
   button("Save", "#settings").click();
-  assert.match(error("Orchestrator model").textContent, /Choose a model/);
+  assert.match(error("Model", "Orchestrator").textContent, /Choose a model/);
   button("Cancel", "#settings").click();
 
   server.models = null;
@@ -315,7 +328,7 @@ test("an old version is restored into the form and applied by Save", async () =>
   button("Version 1", ".versions").click();
   await until(() => button("Restore", "#settings"), "restore button");
   button("Restore", "#settings").click();
-  assert.match(text(".save-state"), /version 1 are filled in/);
+  assert.equal(button("Save", "#settings").disabled, false);
   assert.equal(saved().length, 0);
   button("Save", "#settings").click();
   await until(() => saved().length === 1 && !$("#settings").open, "restoring");
@@ -324,17 +337,17 @@ test("an old version is restored into the form and applied by Save", async () =>
 
 test("a rejection and a conflict are explained and keep the form open", async () => {
   await open();
-  input(settings("Attempts per task"), "5");
+  input(settings("Sub-agents at once"), "5");
   server.failNext = { status: 400, error: "Invalid number" };
   button("Save", "#settings").click();
   await until(() => text(".save-state").includes("Not saved. Invalid number"), "rejection");
-  assert.equal(settings("Attempts per task").value, "5");
+  assert.equal(settings("Sub-agents at once").value, "5");
 
   server.failNext = { status: 409, error: "The config has already changed" };
   button("Save", "#settings").click();
   await until(() => button("Load the current version", "#settings"), "conflict");
   button("Load the current version", "#settings").click();
-  await until(() => settings("Attempts per task").value === "3", "loading the current version");
+  await until(() => settings("Sub-agents at once").value === "3", "loading the current version");
 });
 
 test("unsaved changes survive a click outside and a foreign version, leaving the page warns about them", async () => {
@@ -343,25 +356,25 @@ test("unsaved changes survive a click outside and a foreign version, leaving the
     window.dispatchEvent(leaving);
     return leaving.defaultPrevented;
   };
-  const publish = (maxAttempts: number) => {
-    server.config = { ...server.config, queue: { ...server.config.queue, maxAttempts } };
+  const publish = (maxParallel: number) => {
+    server.config = { ...server.config, subAgents: { ...server.config.subAgents, maxParallel } };
     server.version++;
   };
   assert.equal(leave(), false);
   publish(9);
-  await until(() => settings("Attempts per task").value === "9", "foreign version");
+  await until(() => settings("Sub-agents at once").value === "9", "foreign version");
 
-  input(settings("Attempts per task"), "6");
+  input(settings("Sub-agents at once"), "6");
   assert.equal(leave(), true);
   const loaded = sent("GET", "/api/config").length;
   publish(8);
   await until(() => sent("GET", "/api/config").length > loaded, "second foreign version");
   $("#settings").dispatchEvent(new window.Event("click"));
   assert.equal($("#settings").open, true);
-  assert.equal(settings("Attempts per task").value, "6");
+  assert.equal(settings("Sub-agents at once").value, "6");
   $("#settings form").dispatchEvent(new window.Event("submit", { cancelable: true }));
 
-  input(settings("Attempts per task"), "9");
+  input(settings("Sub-agents at once"), "9");
   $("#settings").dispatchEvent(new window.Event("click"));
   assert.equal($("#settings").open, false);
 });

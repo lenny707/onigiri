@@ -3,8 +3,6 @@ const DAY_MS = 86_400_000;
 const RULES = {
   "orchestrator.maxSpawnRounds": { min: 1 },
   "subAgents.maxParallel": { min: 1, max: 100 },
-  "limits.maxTurns": { min: 1 },
-  "queue.maxAttempts": { min: 1 },
   "queue.retryDelayMs": { min: 0, max: DAY_MS },
   "queue.pollIntervalMs": { min: 1, max: DAY_MS },
   "queue.heartbeatMs": { min: 1, max: DAY_MS },

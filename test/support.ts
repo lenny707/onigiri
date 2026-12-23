@@ -42,7 +42,6 @@ export const makeConfig = (patch: Record<string, unknown> = {}): PoolConfig =>
   parsePoolConfig({
     orchestrator: { role: "orchestrator", provider: "claude-cli", model: "big", maxSpawnRounds: 2 },
     subAgents: { provider: "claude-cli", model: "small", maxParallel: 3 },
-    queue: { pollIntervalMs: 50, heartbeatMs: 50, staleAfterMs: 400, maxAttempts: 3, retryDelayMs: 10 },
-    limits: { maxTurns: 10 },
+    queue: { pollIntervalMs: 50, heartbeatMs: 50, staleAfterMs: 400, retryDelayMs: 10 },
     ...patch,
   });

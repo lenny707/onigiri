@@ -9,7 +9,8 @@ const state = h("p", { class: "save-state", role: "status" });
 const history = h("div", { class: "versions" });
 const heading = h("h2", { id: "settings-title" }, "Pool config");
 const actions = h("div", { class: "form-row" });
-const form = createForm({ onEdit: showState });
+const saveButton = action("Save", save, "primary");
+const form = createForm({ onEdit: edited });
 
 let current;
 let draft;
@@ -23,15 +24,21 @@ dialog.append(h("div", { class: "task-body" },
   state, form.element,
   h("section", {}, h("h3", {}, "Version history"), history)));
 
+function action(label, onclick, kind) {
+  return h("button", { type: "button", class: kind, onclick }, label);
+}
+
 const changed = () => dialog.open && isChanged(draft, current.config);
 
 function setState(text, kind = "", ...extra) {
   state.className = `save-state ${kind}`;
   state.replaceChildren(text, ...extra);
+  state.hidden = !text;
 }
 
-function showState() {
-  setState(changed() ? "There are unsaved changes." : `Version ${baseVersion}. Running sessions continue on their own versions.`);
+function edited() {
+  setState("");
+  saveButton.disabled = saving || !changed();
 }
 
 async function loadHistory() {
@@ -55,15 +62,12 @@ async function loadModels() {
 
 const orchestratorRoles = () => current.roles.filter((r) => r.tools.includes("spawn_agents")).map((r) => r.name);
 
-const action = (label, onclick, kind) => h("button", { type: "button", class: kind, onclick }, label);
-
 function showDraft() {
   viewing = null;
   heading.textContent = "Pool config";
-  state.hidden = false;
-  actions.replaceChildren(action("Cancel", () => dialog.close()), action("Save", save, "primary"));
+  actions.replaceChildren(saveButton, action("Cancel", () => dialog.close()));
   form.render(draft, { roles: orchestratorRoles(), readOnly: false });
-  showState();
+  edited();
   void loadHistory();
 }
 
@@ -76,10 +80,10 @@ async function showVersion(version) {
   }
   viewing = version;
   heading.textContent = `Version ${version}, read-only`;
-  state.hidden = true;
+  setState("");
   actions.replaceChildren(...[
-    action("Back to current", showDraft),
     version !== baseVersion && action("Restore", () => restore(found.config), "primary"),
+    action("Back to current", showDraft),
     action("Close", () => dialog.close()),
   ].filter(Boolean));
   form.render(toDraft(found.config), { roles: orchestratorRoles(), readOnly: true });
@@ -88,16 +92,13 @@ async function showVersion(version) {
 
 function restore(config) {
   draft = toDraft(config);
-  const version = viewing;
   showDraft();
-  setState(`Settings of version ${version} are filled in. Press Save to apply them.`);
 }
 
 async function save() {
-  if (saving) return;
-  if (!form.validate()) return setState("Not saved: some fields need correction.", "bad");
+  if (!form.validate()) return;
   saving = true;
-  setState("Saving…");
+  edited();
   try {
     await sendJson("PUT", "/api/config", { baseVersion, config: draft });
     dialog.close();
@@ -107,6 +108,7 @@ async function save() {
     else setState(`Not saved. ${err.message}`, "bad");
   } finally {
     saving = false;
+    saveButton.disabled = !changed();
   }
 }
 

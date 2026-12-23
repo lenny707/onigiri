@@ -47,7 +47,7 @@ Before adding, moving or splitting code, read [docs/architecture.md](docs/archit
 4. A finished run has no active tasks, and a running one has an active root task.
 5. Transitions within a run lock the `runs` row first (exceptions: `claim` and `release`).
 6. Session history is immutable: the prompt, tools and messages come from `sessions`, not from the current files.
-7. A config version is immutable, and a run pins it on creation. Only agents of that version execute its tasks, with its timings, limits and retries; `current` is used only for new runs.
+7. A config version is immutable, and a run pins it on creation. Only agents of that version execute its tasks, with its models, spawn limits and timings; `current` is used only for new runs.
 
 Items 1–4 are checked by `test/invariants.test.ts` on random sequences. On failure it prints `SEED=…`; to repeat: `SEED=17 npx tsx --test test/invariants.test.ts`.
 

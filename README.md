@@ -110,8 +110,9 @@ The config lives only in the database. Press "Configure" next to the pool in the
 |---|---|
 | `orchestrator` | role, provider, model, effort; `maxSpawnRounds` is how many times it can call sub-agents in one task |
 | `subAgents` | provider, model, effort; `maxParallel` is how many work at once, and the most that one call can request |
-| `limits` | `maxTurns`, model turns per task |
-| `queue` | `maxAttempts` per task and the timings, which the interface keeps under "Timings…" |
+| `queue` | timings: delay before a retry, polling, heartbeat, and when an agent is considered lost. The interface keeps them under "Timings" |
+
+A task gets at most 20 model turns and 3 attempts; these limits are constants in [`src/agents/runner.ts`](src/agents/runner.ts) and [`src/queue/queue.ts`](src/queue/queue.ts).
 
 Providers are `claude-cli` and `codex-cli` (ChatGPT). Set `CLAUDE_BIN` in `.env` if Claude is outside `PATH` and `~/.local/bin`, and `CODEX_BIN` if Codex is outside `PATH`.
 
@@ -119,7 +120,7 @@ Providers are `claude-cli` and `codex-cli` (ChatGPT). Set `CLAUDE_BIN` in `.env`
 
 Every change creates an immutable version in the `config_versions` table. A session records the current version when it is created and runs on it until it ends; later changes never affect it. New sessions use the latest version. The session page links to its version, and any older version can be restored: its settings fill the form, and "Save" makes them a new version.
 
-Each version in use has its own agents, named like `sub-agent@v3-1`: one orchestrator, which is free while its sub-agents work, and `subAgents.maxParallel` sub-agents, which take tasks only from sessions of that version. Models, providers, the number of sub-agents, spawn limits, turns, retries, and lease timings therefore stay the same for the whole session. Agents of an old version stop when its last session ends. While sessions of several versions run at once, their agent counts add up, and so does the load on your subscriptions.
+Each version in use has its own agents, named like `sub-agent@v3-1`: one orchestrator, which is free while its sub-agents work, and `subAgents.maxParallel` sub-agents, which take tasks only from sessions of that version. Models, providers, the number of sub-agents, spawn limits, and timings therefore stay the same for the whole session. Agents of an old version stop when its last session ends. While sessions of several versions run at once, their agent counts add up, and so does the load on your subscriptions.
 
 Role files are not versioned: a task keeps the prompt and tools from its start, but a sub-agent started later uses the current role file.
 

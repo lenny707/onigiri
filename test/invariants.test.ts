@@ -58,7 +58,7 @@ async function openQueue() {
   const db = await createDataSource(await pg.createDatabase()).initialize();
   await forbidUnknownTransitions(db);
   const config = makeConfig({
-    queue: { pollIntervalMs: 50, heartbeatMs: 1000, staleAfterMs: 600_000, maxAttempts: 3, retryDelayMs: 0 },
+    queue: { pollIntervalMs: 50, heartbeatMs: 1000, staleAfterMs: 600_000, retryDelayMs: 0 },
   });
   const configs = new ConfigStore(db);
   await configs.init(config);
