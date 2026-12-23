@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { PoolEntry } from "../config.ts";
+import type { PoolEntry } from "../config/schema.ts";
 
 export type Message = Anthropic.Beta.BetaMessageParam;
 export type ContentBlock = Anthropic.Beta.BetaContentBlock;

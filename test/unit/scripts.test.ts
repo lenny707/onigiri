@@ -22,10 +22,12 @@ function write(path: string, text: string) {
   writeFileSync(join(root, path), text);
 }
 
+const modules = (...rows: string[]) => write("docs/architecture.md", ["| Module | Responsibility | May import | Types only |", "|---|---|---|---|", ...rows].join("\n"));
 const lint = () => spawnSync(process.execPath, [fileOf("scripts/lint-policy.mjs"), root], { encoding: "utf8" });
 
 test("the policy linter finds comments and unlinked documents", () => {
   for (const directory of ["src", "test", "scripts", "public"]) write(`${directory}/ok.ts`, 'export const url = "http://localhost";\n');
+  modules("| `src/` | | | |", "| `scripts/` | | | |", "| `public/` | | | |");
   write("docs/README.md", "[module](queue/details.md) [site](https://example.com)");
   write("docs/queue/details.md", "text");
   assert.equal(lint().status, 0);
@@ -41,6 +43,7 @@ test("the policy linter finds comments and unlinked documents", () => {
 
 test("the policy linter finds Cyrillic text in every kind of repository file", () => {
   for (const directory of ["src", "test", "scripts", "public", "docs"]) mkdirSync(join(root, directory));
+  modules("| `src/` | | | |", "| `scripts/` | | | |");
   const cyrillic = "\u0442\u0435\u043a\u0441\u0442";
   const checked = ["src/a.ts", "scripts/b.mjs", "roles/c.md", ".claude/rules/d.md", ".claude/hooks/e.sh", ".githooks/pre-push", ".github/workflows/f.yml", "g.json", ".env.example"];
   const skipped = [".env", "h.log", ".claude/settings.local.json", ".claude/sessions/i.md", ".claude/worktrees/j/k.md", "node_modules/l.md", "coverage/m.html"];
@@ -51,6 +54,31 @@ test("the policy linter finds Cyrillic text in every kind of repository file", (
   const { status, stderr } = lint();
   assert.equal(status, 1);
   assert.deepEqual(stderr.trim().split("\n").sort(), checked.map((path) => `${path}: text must be in English`).sort());
+});
+
+test("the policy linter compares imports with the module tables", () => {
+  for (const directory of ["src", "test", "scripts", "public"]) mkdirSync(join(root, directory));
+  modules("| `src/app.ts` | | `src/a/` | |", "| `src/a/` | | `src/b/api.ts` | `src/c/` |", "| `src/b/` | | | |", "| `src/c/` | | | |");
+  write("src/app.ts", 'import { a } from "./a/a.ts";\nexport const app = a;\n');
+  write("src/a/a.ts", 'import {\n  api,\n} from "../b/api.ts";\nimport type { C } from "../c/c.ts";\nimport { near } from "./near.ts";\n');
+  for (const path of ["src/a/near.ts", "src/b/api.ts", "src/c/c.ts"]) write(path, "export {};\n");
+  assert.equal(lint().stderr, "");
+
+  write("src/a/near.ts", 'import { c } from "../c/c.ts";\nexport * from "../b/inner.ts";\nawait import("../app.ts");\n');
+  write("src/c/c.ts", 'import "../b/api.ts";\n');
+  write("src/lost.ts", "export {};\n");
+  modules("| `src/app.ts` | | `src/a/` | |", "| `src/a/` | | `src/b/api.ts` | `src/c/` |", "| `src/b/` | | | |", "| `src/c/` | | | |", "| `src/gone/` | | | |");
+  assert.deepEqual(lint().stderr.trim().split("\n").sort(), [
+    "docs/architecture.md: module src/gone/ has no files",
+    "src/a/near.ts: src/a/ must not import src/app.ts, not allowed by docs/architecture.md",
+    "src/a/near.ts: src/a/ must not import src/b/inner.ts, not allowed by docs/architecture.md",
+    "src/a/near.ts: src/a/ must not import src/c/c.ts, only import type is allowed",
+    "src/c/c.ts: src/c/ must not import src/b/api.ts, not allowed by docs/architecture.md",
+    "src/lost.ts: belongs to no module. Move it to a module from docs/architecture.md, or describe a new module there",
+  ]);
+  rmSync(join(root, "docs/architecture.md"));
+  write("docs/other.md", "text");
+  assert.match(lint().stderr, /module tables are missing/);
 });
 
 const directory = () => join(root, ".claude", "sessions");

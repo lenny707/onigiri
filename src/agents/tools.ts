@@ -1,9 +1,9 @@
 import { z } from "zod";
-import type { PoolConfig, PoolEntry } from "./config.ts";
-import type { Task } from "./db/entities.ts";
-import type { ToolDef, ToolResult, ToolUse } from "./llm/types.ts";
-import type { NewSubTask } from "./queue.ts";
-import { subAgentModel, type Role, type Roles } from "./roles.ts";
+import type { PoolConfig, PoolEntry } from "../config/schema.ts";
+import type { Task } from "../db/entities.ts";
+import type { ToolDef, ToolResult, ToolUse } from "../llm/types.ts";
+import type { NewSubTask } from "../queue/queue.ts";
+import { subAgentModel, type Role, type Roles } from "../roles/roles.ts";
 
 const SpawnInput = z.object({
   agents: z

@@ -3,11 +3,11 @@ import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { DEFAULT_CONFIG } from "../../src/config.ts";
+import { DEFAULT_CONFIG } from "../../src/config/schema.ts";
 import { CodexCliProvider, codexEnv, strictSchema } from "../../src/llm/codex-cli.ts";
 import { FatalError, type CompletionRequest } from "../../src/llm/types.ts";
-import { loadRoles } from "../../src/roles.ts";
-import { buildTools } from "../../src/tools.ts";
+import { loadRoles } from "../../src/roles/roles.ts";
+import { buildTools } from "../../src/agents/tools.ts";
 
 function fake(body: string) {
   const bin = join(mkdtempSync(join(tmpdir(), "fake-codex-")), "codex");

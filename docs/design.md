@@ -74,3 +74,9 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 - `test/worktree.test.ts` adds a random tag to its slugs, because it creates and drops `pipe_wt_*` databases next to those of real worktrees.
 - `test/invariants.test.ts` runs random queue operations and checks the invariants after each one. A database trigger catches transitions outside `TRANSITIONS`, whatever code makes them. The sequence depends only on the seed; delays are disabled and the timeout is long, so the clock does not affect it.
 - Session fixtures deliberately use non-alphabetical key order to detect a switch to `jsonb`.
+
+## Module boundaries
+
+- The lint check reads the tables in [architecture.md](architecture.md) instead of having its own list, so the description and the check cannot disagree.
+- Modules are listed as allowed dependencies, not forbidden ones: a new file or module is restricted from the start.
+- `src/db/entities.ts` takes the types of JSON columns from the modules that own the data. These imports disappear at runtime, so the modules do not depend on each other in a circle.

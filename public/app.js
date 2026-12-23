@@ -1,157 +1,42 @@
-import { $, PROVIDERS, api, dateTime, h, time } from "./dom.js";
-import { openSettings, syncSettings, whenSaved } from "./settings.js";
+import { mountLogs, renderLogs, resetLogs } from "./features/logs/logs.js";
+import { renderCounts, renderPool } from "./features/pool/pool.js";
+import { renderQueue } from "./features/queue/queue.js";
+import { historyPath, mountHistory, renderHistory } from "./features/runs/history.js";
+import { focusPrompt, mountNewRun, showNewRun, syncModels } from "./features/runs/new-run.js";
+import { renderRun } from "./features/runs/run-page.js";
+import { openSettings, syncSettings, whenSaved } from "./features/settings/settings.js";
+import { mountTaskCard, openTask } from "./features/task/task-card.js";
+import { api } from "./shared/api.js";
+import { startClock, syncClock } from "./shared/clock.js";
+import { $ } from "./shared/dom.js";
 
-const STATUS = {
-  queued: "queued", running: "running", waiting: "paused",
-  completed: "done", failed: "failed", cancelled: "cancelled",
-};
+const runFromAddress = () => location.hash.slice(1) || null;
 
 let config;
-let clockSkew = 0;
-let selectedRun = location.hash.slice(1) || null;
-const HISTORY_PAGE = 30;
-const HISTORY_MAX = 1000;
-let historyLimit = HISTORY_PAGE;
+let selectedRun = runFromAddress();
 let refreshing = false;
 let refreshAgain = false;
-const rendered = new Map();
 
-function paint(target, data, build) {
-  const key = JSON.stringify(data);
-  if (rendered.get(target) === key) return;
-  rendered.set(target, key);
-  const focus = target.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-  const scrolls = [target, ...target.querySelectorAll("[data-scroll]")].map((el) => [el.dataset.scroll, el.scrollTop]);
-  target.replaceChildren(...[build()].flat());
-  for (const [name, top] of scrolls) {
-    const el = name ? target.querySelector(`[data-scroll="${name}"]`) : target;
-    if (el) el.scrollTop = top;
-  }
-  if (focus) target.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
-}
-
-const status = (value) => h("span", { class: `status s-${value}` }, STATUS[value]);
-
-function duration(ms) {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
-  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
-}
-const since = (from) => h("span", { "data-since": from }, duration(Date.now() + clockSkew - new Date(from)));
-function elapsed(task) {
-  if (task.finishedAt) return duration(new Date(task.finishedAt) - new Date(task.startedAt ?? task.finishedAt));
-  return since(task.status === "queued" ? task.queuedAt : (task.startedAt ?? task.queuedAt));
-}
+const setOffline = (offline) => ($("offline").hidden = !offline);
+const onOpenTask = (id) => openTask(id).catch(() => setOffline(true));
 
 function showView() {
-  $("new-run").hidden = Boolean(selectedRun);
-  $("logs-section").hidden = !selectedRun;
-  $("logs").replaceChildren();
-  rendered.delete($("logs"));
+  showNewRun(!selectedRun);
+  resetLogs(Boolean(selectedRun));
 }
 
 function select(runId) {
   history.pushState(null, "", runId ? `#${runId}` : location.pathname);
   selectedRun = runId;
   showView();
-  refresh();
+  void refresh();
 }
 
-function renderCounts({ tasks, agents }) {
-  const count = (s) => tasks.filter((t) => t.status === s).length;
-  const items = [
-    ["Agents busy", `${agents.filter((a) => a.taskId).length} of ${agents.length}`],
-    ["Queued", count("queued")],
-    ["Paused", count("waiting")],
-  ];
-  paint($("counts"), items, () => items.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, String(value)))));
-}
-
-function renderPool({ agents, tasks, configVersion }) {
-  paint($("pool"), [configVersion, agents.map((a) => [a.id, a.taskId, a.busySince]), tasks.map((t) => [t.id, t.title])], () => {
-    if (agents.length === 0) return h("p", { class: "empty" }, "Agents have not started yet.");
-    const groups = new Map();
-    for (const agent of agents) {
-      const key = `${agent.configVersion} ${agent.model}`;
-      groups.set(key, [...(groups.get(key) ?? []), agent]);
-    }
-    return h("div", { class: "pool" }, [...groups.values()].map((slots) =>
-      h("div", { class: "pool-group" }, h("p", {}, `${PROVIDERS[slots[0].provider] ?? slots[0].provider} · ${slots[0].model}${slots[0].configVersion === configVersion ? "" : ` · version ${slots[0].configVersion}`}`), h("div", { class: "slots" }, slots.map((agent) => {
-        const task = tasks.find((t) => t.id === agent.taskId);
-        if (!task) return h("div", { class: "slot" }, h("span", { class: "slot-head" }, agent.id), "idle");
-        return h("button", { class: "slot busy", "data-key": `slot-${agent.id}`, onclick: () => openTask(task.id) },
-          h("span", { class: "slot-head" }, agent.id, agent.busySince && since(agent.busySince)),
-          h("strong", {}, task.role),
-          h("span", { class: "slot-title" }, task.title));
-      })))));
-  });
-}
-
-function taskTable(tasks, { tree }) {
-  const head = ["Task", "Role", "Model", "Status", "Agent", ...(tree ? ["Tokens"] : [])];
-  return h("div", { class: "table", "data-scroll": "table" }, h("table", {},
-    h("thead", {}, h("tr", {}, head.map((t) => h("th", { scope: "col", class: t === "Tokens" ? "num" : null }, t)), h("th", { scope: "col", class: "num" }, "Time"))),
-    h("tbody", {}, tasks.map((t) => h("tr", { class: tree && t.parentId ? "child" : null },
-      h("td", {}, h("button", { class: "link", "data-key": `task-${t.id}`, onclick: () => openTask(t.id) }, t.title)),
-      h("td", {}, t.role),
-      h("td", { class: "mono" }, t.model),
-      h("td", {}, status(t.status)),
-      h("td", { class: "mono" }, t.agentId ?? "—"),
-      tree && h("td", { class: "num" }, (t.inputTokens + t.outputTokens).toLocaleString("en")),
-      h("td", { class: "num" }, elapsed(t)))))));
-}
-
-function renderQueue(tasks) {
-  const order = ["running", "queued", "waiting"];
-  const sorted = order.flatMap((s) => tasks.filter((t) => t.status === s));
-  paint($("work"), ["queue", sorted], () => [
-    h("h2", {}, "Queue"),
-    sorted.length ? taskTable(sorted, { tree: false }) : h("p", { class: "empty" }, "The queue is empty. Submit a task and the orchestrator will appear here."),
-  ]);
-}
-
-function renderRun(run) {
-  paint($("work"), ["run", run], () => [
-    h("div", { class: "section-head" },
-      h("h2", {}, "Session ", status(run.status)),
-      h("div", { class: "form-row" },
-        run.status === "running" && h("button", { class: "danger", "data-key": "cancel", onclick: (e) => cancelRun(run.id, e.currentTarget) }, "Cancel"))),
-    h("p", { class: "facts" }, h("span", {}, `Started ${dateTime(run.createdAt)}`), run.finishedAt && h("span", {}, `Finished ${dateTime(run.finishedAt)}`),
-      run.configVersion && h("button", { class: "link", "data-key": "config", onclick: () => openSettings(run.configVersion) }, `Config version ${run.configVersion}`)),
-    h("p", { class: "prompt", "data-scroll": "prompt" }, run.prompt),
-    taskTable(run.tasks, { tree: true }),
-    run.output && h("h3", {}, "Orchestrator conclusion"),
-    run.output && h("div", { class: "text", "data-scroll": "output" }, run.output),
-    run.error && h("div", { class: "text failed" }, run.error),
-  ].filter(Boolean));
-}
-
-function renderRuns({ runs, hasMore }) {
-  const query = $("search").value.trim();
-  paint($("runs"), [selectedRun, runs, hasMore, Boolean(query)], () => {
-    if (runs.length === 0) return h("p", { class: "empty" }, query ? "Nothing found." : "No sessions yet.");
-    const items = runs.map((r) => h("button", { class: "run", "data-key": `run-${r.id}`, "aria-current": String(r.id === selectedRun), onclick: () => select(r.id) },
-      h("span", { class: "run-title" }, r.prompt),
-      h("span", { class: "run-meta" }, status(r.status), h("span", {}, dateTime(r.createdAt)))));
-    if (!hasMore) return items;
-    if (historyLimit >= HISTORY_MAX) return [...items, h("p", { class: "empty" }, "Use search to find older sessions.")];
-    return [...items, h("button", { "data-key": "more", onclick: showMore }, "Show more")];
-  });
-}
-
-function showMore() {
-  historyLimit = Math.min(historyLimit + HISTORY_PAGE, HISTORY_MAX);
-  refresh();
-}
-
-function renderLogs(logs) {
-  const visible = $("problems").checked ? logs.filter((l) => l.level !== "info") : logs;
-  paint($("logs"), [selectedRun, visible.map((l) => l.id)], () => visible.length === 0
-    ? h("p", { class: "empty" }, "No entries.")
-    : visible.map((l) => h("div", { class: `log ${l.level}` },
-        h("time", { datetime: l.ts }, time(l.ts)), h("span", { class: "event" }, l.event),
-        h("span", { class: "who" }, l.agentId ?? "—"), h("span", { class: "message" }, l.message))));
+function render({ state, past, logs, run }) {
+  renderHistory(past, { selectedRun, onSelect: select, onChange: refresh });
+  if (logs) renderLogs(selectedRun, logs);
+  if (run) renderRun($("work"), run, { onOpenTask, onOpenConfig: openSettings, onCancelled: refresh });
+  else renderQueue($("work"), state.tasks, { onOpenTask });
 }
 
 async function refresh() {
@@ -161,137 +46,60 @@ async function refresh() {
     const runId = selectedRun;
     const [state, past, logs, run] = await Promise.all([
       api("/api/state"),
-      api(`/api/runs?limit=${historyLimit}&q=${encodeURIComponent($("search").value.trim())}`),
+      api(historyPath()),
       runId && api(`/api/logs?limit=300&runId=${encodeURIComponent(runId)}`),
       runId && api(`/api/runs/${encodeURIComponent(runId)}`),
     ]);
-    $("offline").hidden = true;
+    setOffline(false);
     if (config && state.configVersion > config.version) void loadConfig().catch(() => {});
-    clockSkew = new Date(state.now) - Date.now();
+    syncClock(state.now);
     renderCounts(state);
-    renderPool(state);
-    if (runId === selectedRun) {
-      renderRuns(past);
-      if (logs) renderLogs(logs);
-      run ? renderRun(run) : renderQueue(state.tasks);
-    }
+    renderPool(state, { onOpenTask });
+    if (runId === selectedRun) render({ state, past, logs, run });
   } catch (err) {
     if (selectedRun && /not found|Invalid/i.test(err.message)) {
       selectedRun = null;
       showView();
       history.replaceState(null, "", location.pathname);
       refreshAgain = true;
-    } else $("offline").hidden = false;
+    } else setOffline(true);
   } finally {
     refreshing = false;
     if (refreshAgain) {
       refreshAgain = false;
-      refresh();
+      void refresh();
     }
   }
 }
 
-async function cancelRun(id, button) {
-  button.disabled = true;
-  await api(`/api/runs/${id}/cancel`, { method: "POST" }).catch(() => {});
-  refresh();
-}
-
-function blockText(block) {
-  if (block.type === "text") return block.text;
-  if (block.type === "thinking" || block.type === "redacted_thinking") return "[model reasoning]";
-  if (block.type === "tool_use" || block.type === "server_tool_use") return `→ ${block.name}\n${JSON.stringify(block.input, null, 2)}`;
-  if (block.type === "tool_result") {
-    let content = block.content;
-    try { content = JSON.stringify(JSON.parse(content), null, 2); } catch {}
-    return `← result${block.is_error ? " (error)" : ""}\n${content}`;
-  }
-  return `[${block.type}]`;
-}
-
-async function openTask(id) {
-  const dialog = $("task");
-  let task;
-  try { task = await api(`/api/tasks/${id}`); } catch { return void ($("offline").hidden = false); }
-  const turns = task.session?.messages ?? [];
-  dialog.replaceChildren(h("div", { class: "task-body" },
-    h("div", { class: "section-head" }, h("h2", { id: "task-title" }, task.title), h("button", { onclick: () => dialog.close() }, "Close")),
-    h("p", { class: "facts" }, status(task.status), h("span", {}, `role ${task.role}`), h("span", { class: "mono" }, task.model),
-      task.agentId && h("span", { class: "mono" }, task.agentId),
-      h("span", {}, `tokens: ${task.inputTokens.toLocaleString("en")} in, ${task.outputTokens.toLocaleString("en")} out`)),
-    h("div", {}, h("h3", {}, "Assignment"), h("div", { class: "text" }, task.prompt)),
-    task.result && h("div", {}, h("h3", {}, "Result"), h("div", { class: "text" }, task.result)),
-    task.error && h("div", {}, h("h3", {}, task.status === "failed" ? "Error" : "Error from the previous attempt"), h("div", { class: "text failed" }, task.error)),
-    turns.length > 0 && h("details", {}, h("summary", {}, `Saved session, messages: ${turns.length}`),
-      turns.map((m) => h("div", { class: "turn" }, h("h3", {}, m.role === "assistant" ? "Model" : "Input"),
-        h("div", { class: "text" }, typeof m.content === "string" ? m.content : m.content.map(blockText).join("\n\n")))))));
-  if (!dialog.open) dialog.showModal();
-}
-
-$("task").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
-$("problems").addEventListener("change", refresh);
-addEventListener("popstate", () => {
-  selectedRun = location.hash.slice(1) || null;
-  showView();
-  refresh();
-});
-$("new-session").addEventListener("click", () => {
-  if (selectedRun) select(null);
-  $("prompt").focus();
-});
-$("search").addEventListener("input", () => {
-  historyLimit = HISTORY_PAGE;
-  refresh();
-});
-$("edit-config").addEventListener("click", () => openSettings());
-whenSaved(() => loadConfig().catch(() => {}));
-showView();
-
-$("new-run").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const button = e.currentTarget.querySelector("button");
-  const error = $("form-error");
-  button.disabled = true;
-  error.hidden = true;
-  try {
-    const { runId } = await api("/api/runs", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prompt: $("prompt").value, model: $("model").value || undefined }),
-    });
-    $("prompt").value = "";
-    select(runId);
-  } catch (err) {
-    error.textContent = `Could not start: ${err.message}`;
-    error.hidden = false;
-  } finally {
-    button.disabled = false;
-  }
-});
-
-setInterval(() => {
-  for (const el of document.querySelectorAll("[data-since]")) {
-    const text = duration(Date.now() + clockSkew - new Date(el.dataset.since));
-    if (el.textContent !== text) el.textContent = text;
-  }
-}, 1000);
-
 async function loadConfig() {
   const next = await api("/api/config");
   if (config && next.version < config.version) return;
-  const chosen = config && $("model").value !== config.config.orchestrator.model ? $("model").value : null;
+  syncModels(next.config, config?.config);
   config = next;
   syncSettings(config);
-  const models = config.config.pool;
-  const selected = models.some((m) => m.model === chosen) ? chosen : config.config.orchestrator.model;
   $("mock").hidden = !config.mock;
-  const providers = [...new Set(models.map((m) => m.provider))];
-  $("model").replaceChildren(...providers.map((provider) => h("optgroup", { label: PROVIDERS[provider] ?? provider },
-    models.filter((m) => m.provider === provider).map(({ model }) =>
-      h("option", { value: model, selected: model === selected }, model)))));
 }
 
-(async function loop() {
+mountTaskCard();
+mountLogs({ onChange: refresh });
+mountHistory({ onChange: refresh });
+mountNewRun({ onCreated: select });
+whenSaved(() => void loadConfig().catch(() => {}));
+$("edit-config").addEventListener("click", () => void openSettings());
+$("new-session").addEventListener("click", () => {
+  if (selectedRun) select(null);
+  focusPrompt();
+});
+addEventListener("popstate", () => {
+  selectedRun = runFromAddress();
+  showView();
+  void refresh();
+});
+showView();
+startClock();
+
+void (async function loop() {
   if (!config) await loadConfig().catch(() => {});
   if (!document.hidden) await refresh();
   setTimeout(loop, 1000);

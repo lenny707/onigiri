@@ -3,12 +3,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
-import { DEFAULT_CONFIG, parsePoolConfig, type PoolConfig } from "../../src/config.ts";
+import { DEFAULT_CONFIG, parsePoolConfig, type PoolConfig } from "../../src/config/schema.ts";
 import { decisionReply, renderHistory } from "../../src/llm/cli.ts";
 import type { ToolUse } from "../../src/llm/types.ts";
-import { errorText, Logger } from "../../src/logger.ts";
-import { checkRoles, loadRoles, parseRole, subAgentModel } from "../../src/roles.ts";
-import { collectResults, planSpawn } from "../../src/tools.ts";
+import { Logger } from "../../src/log/logger.ts";
+import { errorText } from "../../src/shared/text.ts";
+import { checkRoles, loadRoles, parseRole, subAgentModel } from "../../src/roles/roles.ts";
+import { collectResults, planSpawn } from "../../src/agents/tools.ts";
 
 const edit = (change: (config: PoolConfig) => void) => {
   const config = structuredClone(DEFAULT_CONFIG);

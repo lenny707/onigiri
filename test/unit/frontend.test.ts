@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { before, beforeEach, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Window } from "happy-dom";
-import { DEFAULT_CONFIG, type PoolConfig } from "../../src/config.ts";
+import { DEFAULT_CONFIG, type PoolConfig } from "../../src/config/schema.ts";
 
 const SPEEDUP = 20;
 const page = new URL("../../public/", import.meta.url);
