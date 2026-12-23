@@ -27,6 +27,10 @@ test("a contradictory pool config is rejected with a clear reason", () => {
   ] satisfies [(config: PoolConfig) => unknown, RegExp][]) assert.throws(() => parsePoolConfig(edit(change)), message);
 });
 
+test("config errors are in English", () => {
+  assert.throws(() => parsePoolConfig(edit((c) => (c.queue.maxAttempts = null as never))), /Invalid input: expected number/);
+});
+
 test("a role description is validated on loading", () => {
   const role = (meta: string, prompt = "Prompt") => `---\n${meta}\n---\n${prompt}\n`;
   assert.throws(() => parseRole("just text", "a.md"), /no frontmatter/);
