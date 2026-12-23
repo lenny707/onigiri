@@ -15,8 +15,8 @@ const BRANCH_TYPES = ["feature", "fix", "harness", "docs", "refactor"];
 const DEFAULT_TYPE = "feature";
 const SLUG = /^[a-z][a-z\d]*(-[a-z\d]+)*$/;
 const MAX_SLUG_LENGTH = 40;
-const FIRST_PORT = 3100;
-const LAST_PORT = 3999;
+const FIRST_PORT = Number(process.env.WORKTREE_FIRST_PORT) || 3100;
+const LAST_PORT = FIRST_PORT + 899;
 const OWN_KEYS = /^\s*(?:export\s+)?(?:PORT|DATABASE_URL)\s*=/;
 
 const mainRoot = dirname(git("rev-parse", "--path-format=absolute", "--git-common-dir"));
