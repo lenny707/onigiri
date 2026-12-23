@@ -45,7 +45,7 @@ A file directly in `scripts/` is a command: it reads arguments, calls the steps 
 |---|---|---|---|
 | `scripts/` | commands started by npm, git hooks and Claude Code hooks | `scripts/lib/`, `scripts/policies/`, `src/app.ts`, `src/db/`, `src/llm/`, `src/roles/`, `src/shared/` | |
 | `scripts/policies/` | repository checks run by `lint-policy.mjs`, one per file | `scripts/lib/` | |
-| `scripts/lib/` | git, ports, `.env`, Postgres and files for the commands | `src/db/default-url.ts` | |
+| `scripts/lib/` | git, ports, `.env`, Postgres, the backlog and files for the commands | `src/db/default-url.ts` | |
 
 ## Where new code goes
 
