@@ -10,17 +10,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Start Postgres in the background
+        run: |
+          docker run --detach --name postgres \
+            --env POSTGRES_USER=pipe --env POSTGRES_PASSWORD=pipe --env POSTGRES_DB=pipe \
+            --publish 127.0.0.1:5433:5432 \
+            postgres:17-alpine -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
+            > "$RUNNER_TEMP/postgres.log" 2>&1 &
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Start Postgres without durability
+      - name: Wait for Postgres
         run: |
-          docker run --detach --name postgres \
-            --env POSTGRES_USER=pipe --env POSTGRES_PASSWORD=pipe --env POSTGRES_DB=pipe \
-            --publish 127.0.0.1:5433:5432 \
-            postgres:17-alpine -c fsync=off -c synchronous_commit=off -c full_page_writes=off
-          timeout 60 sh -c 'until docker exec postgres pg_isready --host 127.0.0.1 --username pipe; do sleep 0.2; done'
+          timeout 60 sh -c 'until docker exec postgres pg_isready --host 127.0.0.1 --username pipe 2> /dev/null; do sleep 0.2; done' ||
+            { cat "$RUNNER_TEMP/postgres.log"; docker logs postgres; exit 1; }
       - run: npm run check
+        env:
+          TEST_CONCURRENCY: 6
