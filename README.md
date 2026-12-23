@@ -17,7 +17,7 @@ Open http://127.0.0.1:3000. Migrations create the tables at startup. `npm run db
 
 The local CLIs use your subscriptions. If a CLI chosen in the config is missing or signed out, the server still starts and logs a warning.
 
-For development, `npm run dev` (or `npm run dev:mock`) restarts the server when source files, `roles/*.md`, or `.env` change; unfinished tasks return to the queue. Files in `public/` need only a page reload.
+For development, `npm run dev` (or `npm run dev:mock`) restarts the server when source files, `public/`, `roles/*.md`, or `.env` change; unfinished tasks return to the queue. Reload the page after a change in `public/`. A server started with `npm start` or `npm run start:mock` keeps both its code and its interface until you restart it, also after `git pull`.
 
 In the interface, a session is one run with its tasks and model dialogs. "New session" opens the form for a new one; the sidebar lists past sessions with search.
 
@@ -45,7 +45,7 @@ To clean up, stop its server and run this from the main checkout:
 npm run wt:rm -- feature/run-search
 ```
 
-It drops the database, removes the worktree, and deletes the branch if it is merged into `main`; an unmerged branch is kept. It refuses to run while the server is up or while there are uncommitted changes; `--force` discards those changes. It is safe to repeat after a partial cleanup. Update local `main` first (`git pull --ff-only`), otherwise a branch merged on GitHub still looks unmerged.
+It drops the database, removes the worktree, and deletes the branch if it is merged into `main`; an unmerged branch is kept. It refuses to run while the server or any other client is connected to that database or while there are uncommitted changes; `--force` discards those changes. A foreign process on the port of the worktree does not matter. Several `wt:new` and `wt:rm` commands may run at the same time. It is safe to repeat after a partial cleanup. Update local `main` first (`git pull --ff-only`), otherwise a branch merged on GitHub still looks unmerged.
 
 `npm run db:seed` adds the same test runs to any empty database.
 
@@ -55,7 +55,7 @@ It drops the database, removes the worktree, and deletes the branch if it is mer
 
 ## Session journals
 
-Claude Code sessions keep [journals](CLAUDE.md#you-are-one-in-a-line-of-agents) in `.claude/sessions/` of the main checkout. They are local and ignored by Git. A file is named `<date>-<topic>-<session id>.md` and starts with the session title and the times of creation and last update. [`scripts/session-journal.mjs`](scripts/session-journal.mjs), started by the hooks in [`.claude/settings.json`](.claude/settings.json), maintains them. The reasons behind the format are in the [design notes](docs/design.md#session-journals).
+Claude Code sessions keep [journals](CLAUDE.md#you-are-one-in-a-line-of-agents) in `.claude/sessions/` of the main checkout; a session that works in a worktree writes to that folder of the worktree, and the hook copies its journal to the main checkout. They are local and ignored by Git. A file is named `<date>-<topic>-<session id>.md` and starts with the session title and the times of creation and last update. [`scripts/session-journal.mjs`](scripts/session-journal.mjs), started by the hooks in [`.claude/settings.json`](.claude/settings.json), maintains them. The reasons behind the format are in the [design notes](docs/design.md#session-journals).
 
 ## Choosing a model
 

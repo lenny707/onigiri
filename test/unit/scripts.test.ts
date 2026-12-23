@@ -48,6 +48,7 @@ test("the policy linter finds Cyrillic text in every kind of repository file", (
   const cyrillic = "\u0442\u0435\u043a\u0441\u0442";
   const checked = ["src/a.ts", "scripts/b.mjs", "roles/c.md", ".claude/rules/d.md", ".claude/hooks/e.sh", ".githooks/pre-push", ".github/workflows/f.yml", "g.json", ".env.example"];
   const skipped = [".env", "h.log", ".claude/settings.local.json", ".claude/sessions/i.md", ".claude/worktrees/j/k.md", "node_modules/l.md", "coverage/m.html"];
+  write("docs/harness.md", "[d](../.claude/rules/d.md) [hook](../.githooks/pre-push)");
   for (const path of [...checked, ...skipped]) write(path, "caf\u00e9 \u2014 \u2192");
   assert.equal(lint().status, 0);
 
@@ -80,6 +81,78 @@ test("the policy linter compares imports with the module tables", () => {
   rmSync(join(root, "docs/architecture.md"));
   write("docs/other.md", "text");
   assert.match(lint().stderr, /module tables are missing/);
+});
+
+const link = (id: string) => `[s](../../.claude/sessions/2026-01-01-topic-${id}.md)`;
+const row = (id: string, updated: string, tasks: string) => `| ${link(id).replace("../../", "../")} | ${updated} | ${tasks} |`;
+const task = (status: string, priority: string, rest = "") => `---\nstatus: ${status}\npriority: ${priority}\n---\n# Title ${priority}\n\n## Problem\n\n## Idea\n${rest}`;
+
+test("the policy linter requires every harness element in the list", () => {
+  for (const name of ["src", "test", "scripts", "public"]) mkdirSync(join(root, name));
+  write("src/a.ts", "export {};\n");
+  modules("| `src/` | | | |");
+  const elements = [".claude/rules/a.md", ".claude/skills/b/SKILL.md", ".githooks/pre-commit"];
+  for (const path of [...elements, ".claude/skills/b/references/c.md"]) write(path, "text");
+  write("docs/harness.md", elements.map((path) => `[x](../${path})`).join("\n"));
+  assert.equal(lint().stderr, "");
+
+  write("docs/harness.md", "empty");
+  assert.deepEqual(lint().stderr.trim().split("\n").sort(), elements.map((path) => `${path}: add it to docs/harness.md under its type`));
+});
+
+test("the policy linter checks the fields and session links of backlog tasks", () => {
+  for (const name of ["src", "test", "scripts", "public"]) mkdirSync(join(root, name));
+  write("src/a.ts", "export {};\n");
+  modules("| `src/` | | | |");
+  write("backlog/harness/good.md", task("todo", "high", `\n## Sessions\n\n- ${link("aaaaaaaa")}: seen\n- ${link("cccccccc")}: not reviewed`));
+  write("backlog/codebase/finished.md", task("done", "low", "\n## Result\n"));
+  write("backlog/sessions.md", [row("aaaaaaaa", "2026-01-01 10:00", "[good](harness/good.md)"), row("bbbbbbbb", "2026-01-01 10:00", "none")].join("\n"));
+  assert.equal(lint().stderr, "");
+
+  write("backlog/other/Bad.md", "text");
+  write("backlog/codebase/finished.md", task("done", "low"));
+  write("backlog/harness/good.md", task("todo", "high", `\n- ${link("bbbbbbbb")}`));
+  write("backlog/sessions.md", [
+    row("aaaaaaaa", "yesterday", "[good](harness/good.md), [gone](harness/gone.md)"),
+    row("bbbbbbbb", "2026-01-01 10:00", "none"),
+    row("bbbbbbbb", "2026-01-01 10:00", "none"),
+  ].join("\n"));
+  const { status, stderr } = lint();
+  assert.equal(status, 1);
+  for (const expected of [
+    "other/Bad.md: move it", "other/Bad.md: status", "other/Bad.md: priority", "other/Bad.md: a title",
+    'finished.md: section "Result" is missing', "good.md: add a link to session aaaaaaaa", "more than one row",
+    "aaaaaaaa needs the time", "gone.md, which does not exist", "row of session bbbbbbbb must link to backlog/harness/good.md",
+  ]) assert.ok(stderr.includes(expected), `${expected}\n${stderr}`);
+});
+
+test("the backlog command sorts tasks, sees work in worktrees and lists sessions to review", () => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, env, stdio: "pipe" });
+  const run = () => spawnSync(process.execPath, [fileOf("scripts/backlog.mjs")], { cwd: root, encoding: "utf8", env });
+  write("backlog/harness/later.md", task("todo", "low"));
+  write("backlog/harness/soon.md", task("todo", "high"));
+  write("backlog/harness/over.md", task("done", "high", "\n## Result\n"));
+  git("add", ".");
+  git("commit", "-qm", "tasks");
+  assert.match(run().stdout, /No session journals/);
+  git("worktree", "add", "-q", "-b", "feature/later", ".claude/worktrees/later");
+  write(".claude/worktrees/later/backlog/harness/later.md", task("in-progress", "low"));
+
+  const at = new Date(2026, 0, 1, 10, 0);
+  for (const id of ["aaaaaaaa", "bbbbbbbb", "cccccccc"]) {
+    write(`.claude/sessions/2026-01-01-topic-${id}.md`, "text");
+    utimesSync(join(root, `.claude/sessions/2026-01-01-topic-${id}.md`), at, at);
+  }
+  write("backlog/sessions.md", [row("aaaaaaaa", "2026-01-01 10:00", "none"), row("bbbbbbbb", "2026-01-01 09:00", "none")].join("\n"));
+  const { stdout, stderr } = run();
+  assert.equal(stderr, "");
+  assert.deepEqual([...stdout.matchAll(/harness\/(\w+)\.md/g)].map(([, name]) => name), ["later", "soon", "over"]);
+  assert.match(stdout, /in-progress \(feature\/later\)/);
+  assert.match(stdout, /Sessions to review: 2\n/);
+  assert.match(stdout, /changed since 2026-01-01 09:00\) .*bbbbbbbb/);
+  assert.match(stdout, /- 2026-01-01 10:00 .*cccccccc/);
+  assert.doesNotMatch(stdout, /aaaaaaaa/);
 });
 
 const directory = () => join(root, ".claude", "sessions");
@@ -126,12 +199,51 @@ test("startup creates no file and tells the agent the name, the template and the
   assert.equal(journal("start", { session_id: undefined }).stdout, "");
 });
 
-test("a session in a worktree writes its journal to the main checkout", () => {
+function linkedWorktree() {
   execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"]);
   const path = join(root, "linked");
   execFileSync("git", ["-C", root, "worktree", "add", "-q", path]);
-  const { stdout } = spawnSync(process.execPath, [fileOf("scripts/session-journal.mjs"), "start"], { encoding: "utf8", input: JSON.stringify({ session_id: SESSION, cwd: path }), env: { ...process.env, CLAUDE_PROJECT_DIR: path } });
-  assert.ok(stdout.includes(`Create it as ${directory()}/`));
+  mkdirSync(join(path, "src"));
+  const inLinked = (command: string, input: object = {}) =>
+    spawnSync(process.execPath, [fileOf("scripts/session-journal.mjs"), command], { encoding: "utf8", input: JSON.stringify({ session_id: SESSION, cwd: join(path, "src"), ...input }), env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
+  return { drafts: join(path, ".claude", "sessions"), inLinked };
+}
+
+test("a session started in a worktree writes its journal there, and the hook copies it to the main checkout", () => {
+  const { drafts, inLinked } = linkedWorktree();
+  const started = inLinked("start").stdout;
+  assert.ok(started.includes(`Create it as ${drafts}/`));
+  assert.ok(started.includes(`"${directory()}"`));
+  const foreign = join(root, "foreign");
+  execFileSync("git", ["init", "-q", foreign]);
+  assert.ok(inLinked("start", { cwd: foreign }).stdout.includes(`Create it as ${directory()}/`));
+
+  write("linked/.claude/sessions/2020-01-01-other-99999999.md", "a journal of another session");
+  write("linked/.claude/sessions/2020-01-01-draft-0123abcd.md", entry({ topic: "first" }));
+  const past = transcript({ at: "2020-01-01T12:00:00Z" });
+  assert.equal(inLinked("stop", past).stderr, "");
+  assert.deepEqual(journals(), ["2020-01-01-first-0123abcd.md"]);
+
+  write("linked/.claude/sessions/2020-01-01-first-0123abcd.md", entry({ topic: "second", solution: "More." }));
+  assert.equal(inLinked("stop", past).stderr, "");
+  assert.deepEqual(journals(), ["2020-01-01-second-0123abcd.md"]);
+  const [draft, copy] = [drafts, directory()].map((path) => join(path, "2020-01-01-second-0123abcd.md")) as [string, string];
+  assert.match(readFileSync(copy, "utf8"), /More\./);
+  assert.equal(readFileSync(copy, "utf8"), readFileSync(draft, "utf8"));
+  assert.equal(statSync(copy).mtime.getTime(), statSync(draft).mtime.getTime());
+});
+
+test("a journal that exists only in the main checkout or is newer there is not lost", () => {
+  const { drafts, inLinked } = linkedWorktree();
+  save(entry({ solution: "Main." }));
+  const draft = join(drafts, "2020-01-01-draft-0123abcd.md");
+  assert.ok(inLinked("start", { source: "resume" }).stdout.includes(`Journal of this session: ${draft}`));
+  assert.match(readFileSync(draft, "utf8"), /Main\./);
+
+  write("linked/.claude/sessions/2020-01-01-draft-0123abcd.md", entry({ solution: "Old." }));
+  utimesSync(draft, new Date("2020-01-01"), new Date("2020-01-01"));
+  assert.equal(inLinked("stop", transcript({ at: "2020-01-01T12:00:00Z" })).stderr, "");
+  for (const path of [drafts, directory()]) assert.match(readFileSync(join(path, "2020-01-01-git-hooks-0123abcd.md"), "utf8"), /Main\./);
 });
 
 test("a conversation without work leaves no file, but work requires a journal", () => {

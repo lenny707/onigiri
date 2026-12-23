@@ -7,7 +7,7 @@ import { errorText } from "../src/shared/text.ts";
 import { readEnv } from "./lib/env.ts";
 import { git, gitSucceeds } from "./lib/git.ts";
 import { isListening } from "./lib/ports.ts";
-import { localDatabaseUrl, openServer } from "./lib/postgres.ts";
+import { dropUnusedDatabase, localDatabaseUrl, openServer, withLock } from "./lib/postgres.ts";
 
 const USAGE = "Usage: npm run wt:new -- [<type>/]<slug> | npm run wt:rm -- [<type>/]<slug> [--force]";
 const BASE_BRANCH = "main";
@@ -80,8 +80,11 @@ async function create(name: string): Promise<void> {
       git("worktree", "remove", "--force", path);
       git("branch", "-D", branch);
     });
-    const port = await choosePort();
-    writeEnv(path, port, databaseUrl);
+    const port = await withLock(server, mainRoot, async () => {
+      const free = await choosePort();
+      writeEnv(path, free, databaseUrl);
+      return free;
+    });
     const env = { ...process.env, DATABASE_URL: databaseUrl };
     execFileSync("npm", ["ci", "--prefer-offline", "--no-audit", "--no-fund"], { cwd: path, env, stdio: "inherit" });
     execFileSync("npm", ["run", "db:seed"], { cwd: path, env, stdio: "inherit" });
@@ -124,8 +127,6 @@ async function remove(name: string, force: boolean): Promise<void> {
     if (`${realpathSync(process.cwd())}${sep}`.startsWith(`${target}${sep}`)) {
       throw new Error(`A worktree cannot be removed from inside it. Run the command from ${mainRoot}`);
     }
-    const port = assignedPort(path);
-    if (port && (await isListening(port))) throw new Error(`The server of this worktree is still running on port ${port}, stop it first`);
     if (!force && git("-C", path, "status", "--porcelain")) {
       throw new Error("The worktree has uncommitted changes. Commit them, or delete it together with them: --force");
     }
@@ -133,7 +134,7 @@ async function remove(name: string, force: boolean): Promise<void> {
 
   const server = await openServer(serverUrl, mainRoot);
   try {
-    await server.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+    await dropUnusedDatabase(server, database);
   } finally {
     await server.end();
   }

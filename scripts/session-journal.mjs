@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 const MAX_WORDS = 2000;
 const MIN_TAGS = 8;
@@ -17,15 +17,21 @@ const input = JSON.parse(readFileSync(0, "utf8"));
 const sessionId = String(input.session_id ?? "").replaceAll(/[^\w-]/g, "");
 if (!sessionId) process.exit(0);
 const shortId = sessionId.slice(0, 8);
-const directory = join(mainRoot(), ".claude", "sessions");
+const project = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
+const own = checkoutOf(project);
+const current = checkoutOf(input.cwd || project);
+const mainCheckout = own.main;
+const checkout = current.main === mainCheckout ? current.root : own.root;
+const directory = join(checkout, ".claude", "sessions");
+const sharedDirectory = join(mainCheckout, ".claude", "sessions");
 
-function mainRoot() {
-  const project = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
+function checkoutOf(path) {
   try {
-    const args = ["-C", project, "rev-parse", "--path-format=absolute", "--git-common-dir"];
-    return dirname(execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim());
+    const args = ["-C", path, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"];
+    const [root, gitDirectory] = execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n");
+    return { root, main: dirname(gitDirectory) };
   } catch {
-    return project;
+    return { root: path, main: path };
   }
 }
 
@@ -42,10 +48,31 @@ tags: []
 ${SECTIONS.map((title) => `## ${title}\n`).join("\n")}`;
 }
 
+function journalIn(path) {
+  mkdirSync(path, { recursive: true });
+  const name = readdirSync(path).find((file) => file.endsWith(`-${shortId}.md`));
+  return name && join(path, name);
+}
+
+function copyJournal(source, target) {
+  const previous = journalIn(target);
+  const path = join(target, basename(source));
+  copyFileSync(source, path);
+  const { atime, mtime } = statSync(source);
+  utimesSync(path, atime, mtime);
+  if (previous && previous !== path) rmSync(previous);
+  return path;
+}
+
 function findJournal() {
-  mkdirSync(directory, { recursive: true });
-  const name = readdirSync(directory).find((file) => file.endsWith(`-${shortId}.md`));
-  return name && join(directory, name);
+  const local = journalIn(directory);
+  const shared = journalIn(sharedDirectory);
+  if (!shared || (local && statSync(local).mtimeMs >= statSync(shared).mtimeMs)) return local;
+  return shared === local ? local : copyJournal(shared, directory);
+}
+
+function share(path) {
+  if (directory !== sharedDirectory) copyJournal(path, sharedDirectory);
 }
 
 function howToCreate() {
@@ -127,7 +154,7 @@ function start() {
       "Before the last message of every turn that involved work, create or update the whole journal of this session, in English:",
       `topic (a short name of the session: English words joined by hyphens, part of the file name), type (${TYPES.join(", ")}), about ten tags, sections ${SECTIONS.join(", ")}.`,
       "'What to improve' covers both the code and the work of the agent itself: scripts, tests, automation, tools, token usage.",
-      `Up to ${MAX_WORDS} words, no secrets or personal data. Look for experience of past sessions by tags: grep -il "<tag>" "${directory}"/*.md`,
+      `Up to ${MAX_WORDS} words, no secrets or personal data. Look for experience of past sessions by tags: grep -il "<tag>" "${sharedDirectory}"/*.md`,
       path ? `Journal of this session: ${path}` : `The journal does not exist yet. A session without work needs none. Create it as ${howToCreate()}`,
     ].join("\n"),
   );
@@ -138,6 +165,7 @@ function stop() {
   const history = readHistory();
   if (!path && !history.workedAt) return;
   const text = path ? refreshMetadata(path, history) : "";
+  if (path) share(path);
   const problems = path ? problemsOf(text) : ["it does not exist yet"];
   if (path && history.workedAt > statSync(path).mtimeMs) problems.unshift("work was done after the last update that the journal does not cover");
   if (problems.length > 0) {
@@ -151,7 +179,9 @@ function stop() {
   }
   const { field, topic } = parse(text);
   const target = join(directory, `${field("created").slice(0, 10)}-${topic}-${shortId}.md`);
-  if (target !== path) renameSync(path, target);
+  if (target === path) return;
+  renameSync(path, target);
+  share(target);
 }
 
 if (process.argv[2] === "start") start();

@@ -15,6 +15,7 @@ If you had to figure out something basic (architecture, startup, tests), write d
 - `npm run start:mock` — start without a model (needs Postgres: `npm run db` or `npm run db:local`).
 - `npm run dev`, `npm run dev:mock` — the same with a restart when code, roles or `.env` change.
 - `npm run wt:new -- <type>/<slug>`, `npm run wt:rm -- <type>/<slug>` — create and remove a feature worktree together with its database.
+- `npm run backlog` — tasks from `backlog/` by status and priority, and session journals not reviewed yet.
 
 ## Working on a feature
 
@@ -63,7 +64,6 @@ Items 1–4 are checked by `test/invariants.test.ts` on random sequences. On fai
 - A new queue operation: a transition in `TRANSITIONS`, a method in `queue.ts`, an operation in `test/invariants.test.ts`.
 - Changing entities: `npm run migration:generate`, then register the migration in `src/db/migrations/index.ts`. Do not edit existing migrations.
 - Limits for pool agents live in code and config versions. The text in `roles/*.md` is a request to the model, not a guarantee.
-- New code comes with tests: the 90% threshold covers `src`, `scripts` and `public`. Do not exclude files or lower the threshold to make the check pass. Do not bypass git hooks (`--no-verify`).
-- If the same mistake happens again, add a test or a linter rule, not a line here.
+- New behavior comes with tests that follow [.claude/rules/tests.md](.claude/rules/tests.md): the 90% threshold covers `src`, `scripts` and `public`. Do not exclude files or lower the threshold to make the check pass. Do not bypass git hooks (`--no-verify`).
 - There are no comments in the code, `npm run lint` checks this; describe non-obvious reasons in [docs/design.md](docs/design.md). Diagrams are in mermaid.
 - Rules on separate topics live in `.claude/rules/`, one file per topic.
