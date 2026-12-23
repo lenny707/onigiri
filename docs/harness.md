@@ -4,28 +4,30 @@ The harness is everything that directs and checks the agents developing this rep
 
 ## Types
 
-| Type | What it is | When it acts | Force |
-|---|---|---|---|
-| Rule | text that holds for all work | loaded in every session | a request to the agent |
-| Skill | a procedure for one kind of task | when a request matches its description, or by `/name` | a request to the agent |
-| Hook | a script started by an event | by itself: session start, end of a turn, commit, push | can block |
-| Check | a program that finds violations in files | inside `npm run lint`, so also in hooks and CI | blocks |
-| Command | a program for one operation | when an agent or a person runs it | none |
-| Record | data that agents keep for each other | read and written by the other elements | its format is checked |
+| Type | What it is |
+|---|---|
+| Rule | a Markdown file with instructions that Claude Code loads into every session |
+| Skill | a `SKILL.md` file with a procedure that the agent loads when a request matches its description, or by `/name` |
+| Hook | a script that Claude Code or Git runs by itself on an event, such as the end of a turn or a commit; it can block |
+| Lint check | a script inside `npm run lint` that fails when files break a convention |
+| npm script | a command that an agent or a person runs by hand |
+| Data file | a file that agents write for later agents |
 
-## Elements
+Rules and skills are requests to the model. Only hooks and lint checks enforce something.
 
-`npm run lint` requires every rule, skill, git hook and check to be linked here.
+## List
+
+`npm run lint` requires every rule, skill, Git hook and lint check to be linked here.
 
 ### Rules
 
 - [CLAUDE.md](../CLAUDE.md): commands, the process of a feature, invariants
-- [principles](../.claude/rules/principles.md): how to make decisions in any task
+- [principles](../.claude/rules/principles.md): state the goal and the smallest change first, prove the result by running it
 - [architecture](../.claude/rules/architecture.md): where code goes and what to do when the structure gets in the way
 - [backlog](../.claude/rules/backlog.md): when to create, start and finish a task
 - [documentation](../.claude/rules/documentation.md): what belongs in which document
 - [git-language](../.claude/rules/git-language.md), [repository-language](../.claude/rules/repository-language.md): English in the repository and on GitHub
-- [harness](../.claude/rules/harness.md): how to change and report harness elements
+- [harness](../.claude/rules/harness.md): how to add to this list and how to summarize such changes
 - [naming](../.claude/rules/naming.md): equal parameters have equal names
 
 ### Skills
@@ -41,7 +43,7 @@ The harness is everything that directs and checks the agents developing this rep
 - [pre-commit](../.githooks/pre-commit): types, linter and unit tests
 - [pre-push](../.githooks/pre-push): the full check
 
-### Checks
+### Lint checks
 
 - [backlog](../scripts/policies/backlog.mjs): fields of tasks and links between tasks and sessions
 - [comments](../scripts/policies/comments.mjs): no comments in the code
@@ -50,13 +52,13 @@ The harness is everything that directs and checks the agents developing this rep
 - [language](../scripts/policies/language.mjs): no Cyrillic text
 - [modules](../scripts/policies/modules.mjs): imports follow the module tables
 
-### Commands
+### npm scripts
 
 - `npm run check`: types, linter, tests and coverage
 - `npm run backlog`: tasks by status and priority, journals to review
 - `npm run wt:new`, `npm run wt:rm`: create and remove a worktree with its database
 
-### Records
+### Data files
 
 - [backlog](../backlog/): tasks by category, with status and priority
 - [backlog/sessions.md](../backlog/sessions.md): reviewed journals and the tasks they gave
