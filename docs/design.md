@@ -35,6 +35,7 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 
 - The internal dialog format is the Messages API format; other providers convert it themselves.
 - `claude -p` cannot receive a custom tool without MCP, so the decision to start sub-agents is returned as structured output. It runs in an empty directory without personal settings, hooks, `CLAUDE.md`, or MCP, and without inherited `ANTHROPIC_*` and `CLAUDE*` variables, because the server may itself have been started from Claude Code or with an API key.
+- Each `codex-cli` turn is a separate ephemeral `codex exec` in an empty directory with a read-only sandbox. User configuration, shell access, plugins, skills, and Codex's own sub-agents are disabled: otherwise the model would call the built-in `spawn_agent` instead of the queue. `OPENAI_*` and `CODEX_*` variables, except `CODEX_HOME`, are not passed on, so Codex always uses its own login. Codex reports errors only as text, so sign-in, usage-limit, and invalid-request errors are recognized by message and fail immediately; all others are retried.
 - The official installer puts `claude` in `~/.local/bin`, which may be missing from the server's `PATH`.
 - For `claude-cli`, only service failures are retried: sign-in and subscription limits do not fix themselves quickly.
 - Model lists are not checked on saving: a model may disappear from the list of a provider, and that must not block other edits.
