@@ -59,7 +59,9 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 
 ## Session journals
 
-- The agent writes the journal itself: it already has the context, while summarizing the transcript with a separate model call would cost tokens for reading it again. The hook only checks format and freshness.
+- The agent writes the journal itself: it already has the context, while summarizing the transcript with a separate model call would cost tokens for reading it again. The hook (`scripts/session-journal.mjs`) only checks format and freshness and fills in the metadata.
+- The agent creates the file when there is work to describe. Creating it at startup left an empty file for every session that was opened and never used.
+- `title`, `created` and `updated` come from the transcript and the file's modification time, not from the agent, which does not know them reliably. The title stays in the language of the session, unlike the rest of the journal. Writing the metadata keeps the modification time, otherwise it would count as an update.
 - Freshness compares the file's modification time with tool calls in the transcript, so a conversation without work needs no update.
 - The Stop hook blocks once per turn; if the journal is still wrong, it only shows a message, so a session cannot loop.
 - Journals live in the main checkout, so they survive `wt:rm`, are visible from every worktree, and never make `main` dirty.

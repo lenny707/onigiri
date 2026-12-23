@@ -4,7 +4,7 @@ A tool, not a business application: an orchestrator and sub-agents work through 
 
 ## You are one in a line of agents
 
-Other agents worked on this project before you, and others will come after you. Every session keeps a journal in `.claude/sessions/`: a hook gives its path and format at startup, and the Stop hook does not let you finish with an outdated journal. Update it before your last message.
+Other agents worked on this project before you, and others will come after you. Every session keeps a journal in `.claude/sessions/`: a hook gives its name and format at startup, you create the file once there is work to describe, and the Stop hook does not let you finish with an outdated journal. Update it before your last message.
 
 If you had to figure out something basic (architecture, startup, tests), write down in "What to improve" what was missing: a document, a script, a test, a tool. Before an unfamiliar task, look for past experience: `grep -il "<tag>" .claude/sessions/*.md` in the main checkout.
 
