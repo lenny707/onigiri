@@ -51,7 +51,7 @@ const PoolConfigSchema = z
 export type PoolConfig = z.infer<typeof PoolConfigSchema>;
 export type PoolEntry = PoolConfig["pool"][number];
 
-export const parsePoolConfig = (raw: unknown): PoolConfig => PoolConfigSchema.parse(raw, { error: z.locales.ru().localeError });
+export const parsePoolConfig = (raw: unknown): PoolConfig => PoolConfigSchema.parse(raw);
 
 export const DEFAULT_CONFIG = parsePoolConfig({
   orchestrator: { role: "orchestrator", model: "claude-opus-5-6", maxSubAgents: 3, maxSpawnRounds: 3 },

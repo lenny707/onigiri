@@ -1,12 +1,13 @@
 import { EventEmitter, once } from "node:events";
 import pg from "pg";
 import { In, Not, type DataSource } from "typeorm";
-import type { PoolConfig, PoolEntry } from "./config.ts";
-import { CONFIG_CHANNEL, type ConfigStore } from "./config-store.ts";
-import { Agent } from "./db/entities.ts";
-import { errorText, type Logger } from "./logger.ts";
-import { FatalError, type LlmProvider } from "./llm/types.ts";
-import { ctx, LeaseLostError, QUEUE_CHANNEL, type ClaimedTask, type TaskQueue } from "./queue.ts";
+import type { PoolConfig, PoolEntry } from "../config/schema.ts";
+import { CONFIG_CHANNEL, type ConfigStore } from "../config/store.ts";
+import { Agent } from "../db/entities.ts";
+import type { Logger } from "../log/logger.ts";
+import { errorText } from "../shared/text.ts";
+import { FatalError, type LlmProvider } from "../llm/types.ts";
+import { ctx, LeaseLostError, QUEUE_CHANNEL, type ClaimedTask, type TaskQueue } from "../queue/queue.ts";
 import type { TaskRunner } from "./runner.ts";
 
 const MAINTENANCE_MS = 2000;

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { DataSource } from "typeorm";
-import { ConfigStore } from "../src/config-store.ts";
+import { ConfigStore } from "../src/config/store.ts";
 import { createDataSource } from "../src/db/data-source.ts";
 import { Session } from "../src/db/entities.ts";
-import { Logger } from "../src/logger.ts";
-import { LeaseLostError, TaskQueue, type ClaimedTask, type NewSubTask } from "../src/queue.ts";
-import { TRANSITIONS } from "../src/transitions.ts";
+import { Logger } from "../src/log/logger.ts";
+import { LeaseLostError, TaskQueue, type ClaimedTask, type NewSubTask } from "../src/queue/queue.ts";
+import { TRANSITIONS } from "../src/queue/transitions.ts";
 import { makeConfig, openPostgres } from "./support.ts";
 
 const SEEDS = process.env.SEED ? [Number(process.env.SEED)] : Array.from({ length: 20 }, (_, i) => i + 1);

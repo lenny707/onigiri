@@ -35,29 +35,13 @@ Branch template: `feature/<slug>`, where `<slug>` is 2–4 English words joined 
 
 Do not commit or push directly to `main`. If `gh` is missing or not signed in, stop at step 5 and tell the user.
 
-## Where things are
+## Structure
 
-| File | Responsibility |
-|---|---|
-| `src/transitions.ts` | table of task status transitions, no imports |
-| `src/queue.ts` | queue transactions; the only place that changes statuses |
-| `src/config-store.ts` | config versions in the database: saving, the version pinned by a run |
-| `src/runner.ts` | agent loop: model turn → tools → pause or result |
-| `src/tools.ts` | policies: which spawns are allowed, what to return to the model; no I/O |
-| `src/pool.ts` | slots, heartbeat, retries |
-| `src/llm/` | model providers behind the `LlmProvider` interface |
-| `src/app.ts` | assembly; the only place that wires concrete providers |
-| `scripts/worktree.ts` | creating and removing a feature worktree and its database |
-| `scripts/podman-db.ts` | starting the development Postgres in a Podman container |
-| `scripts/session-journal.mjs` | session journal hooks: creation, format and freshness checks |
-| `test/unit/`, `test/*.test.ts` | tests without a database and tests with Postgres |
-| `scripts/seed.ts` | test data: runs go through the real queue with a mock model |
-
-`.oxlintrc.json` checks the boundaries. If a rule gets in the way, move the code to the right module instead of weakening the rule.
+Before adding, moving or splitting code, read [docs/architecture.md](docs/architecture.md): the modules, what each may import and where new code goes. The rules for working with it are in [.claude/rules/architecture.md](.claude/rules/architecture.md).
 
 ## Invariants
 
-1. A task status changes only through `move()` in `queue.ts`, following the `TRANSITIONS` table. A finished task never changes status.
+1. A task status changes only through `move()` in `src/queue/queue.ts`, following the `TRANSITIONS` table. A finished task never changes status.
 2. Only the holder of the current `lockToken` can write to a task; everyone else gets `LeaseLostError`.
 3. `waiting` exists only while there are unfinished sub-tasks: the last of them wakes the parent in the same transaction.
 4. A finished run has no active tasks, and a running one has an active root task.
@@ -75,5 +59,5 @@ Items 1–4 are checked by `test/invariants.test.ts` on random sequences. On fai
 - Limits for pool agents live in code and config versions. The text in `roles/*.md` is a request to the model, not a guarantee.
 - New code comes with tests: the 90% threshold covers `src`, `scripts` and `public`. Do not exclude files or lower the threshold to make the check pass. Do not bypass git hooks (`--no-verify`).
 - If the same mistake happens again, add a test or a linter rule, not a line here.
-- There are no comments in the code, `scripts/lint-policy.mjs` checks this; describe non-obvious reasons in [docs/design.md](docs/design.md). Diagrams are in mermaid.
+- There are no comments in the code, `npm run lint` checks this; describe non-obvious reasons in [docs/design.md](docs/design.md). Diagrams are in mermaid.
 - Rules on separate topics live in `.claude/rules/`, one file per topic.

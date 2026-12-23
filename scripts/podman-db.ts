@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { once } from "node:events";
-import { connect } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
+import { errorText } from "../src/shared/text.ts";
+import { isListening } from "./lib/ports.ts";
 
 const CONTAINER = "pipe-postgres";
 const VOLUME = "pipe-pgdata";
@@ -29,21 +29,9 @@ function ensureEngine() {
   podmanVisibly("machine", "start");
 }
 
-async function portTaken(): Promise<boolean> {
-  const socket = connect({ host: "127.0.0.1", port });
-  try {
-    await once(socket, "connect");
-    return true;
-  } catch {
-    return false;
-  } finally {
-    socket.destroy();
-  }
-}
-
 async function ensureContainer() {
   if (podman("container", "inspect", "--format", "{{.State.Running}}", CONTAINER).stdout === "true") return;
-  if (await portTaken()) {
+  if (await isListening(port)) {
     throw new Error(`Port ${port} is already in use, probably by \`npm run db:local\`. Use that database or stop it first.`);
   }
   podmanVisibly(
@@ -69,6 +57,6 @@ try {
   await waitUntilReady();
   console.log(`Postgres is running in the Podman container ${CONTAINER}. To stop it: podman stop ${CONTAINER}`);
 } catch (err) {
-  console.error((err as Error).message);
+  console.error(errorText(err));
   process.exitCode = 1;
 }

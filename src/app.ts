@@ -1,18 +1,19 @@
 import type { FastifyInstance } from "fastify";
 import type { DataSource } from "typeorm";
-import { createApi } from "./api.ts";
-import { ConfigStore } from "./config-store.ts";
-import type { PoolConfig } from "./config.ts";
+import { createApi } from "./http/server.ts";
+import { ConfigStore } from "./config/store.ts";
+import type { PoolConfig } from "./config/schema.ts";
 import { createDataSource } from "./db/data-source.ts";
 import { AnthropicProvider } from "./llm/anthropic.ts";
 import { ClaudeCliProvider } from "./llm/claude-cli.ts";
 import { CodexCliProvider } from "./llm/codex-cli.ts";
 import { MockProvider } from "./llm/mock.ts";
-import { errorText, Logger } from "./logger.ts";
-import { AgentPool, type PoolDeps } from "./pool.ts";
-import { TaskQueue } from "./queue.ts";
-import { checkRoles, type Roles } from "./roles.ts";
-import { TaskRunner } from "./runner.ts";
+import { Logger } from "./log/logger.ts";
+import { errorText } from "./shared/text.ts";
+import { AgentPool, type PoolDeps } from "./agents/pool.ts";
+import { TaskQueue } from "./queue/queue.ts";
+import { checkRoles, type Roles } from "./roles/roles.ts";
+import { TaskRunner } from "./agents/runner.ts";
 
 export interface App {
   db: DataSource;

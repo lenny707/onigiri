@@ -17,7 +17,7 @@
       "rules": { "typescript/no-misused-promises": "off", "typescript/no-base-to-string": "off", "typescript/restrict-template-expressions": "off" }
     },
     {
-      "files": ["src/transitions.ts"],
+      "files": ["src/queue/transitions.ts"],
       "rules": {
         "no-restricted-imports": ["error", { "patterns": [{
           "regex": ".*",
@@ -26,10 +26,10 @@
       }
     },
     {
-      "files": ["src/tools.ts"],
+      "files": ["src/agents/tools.ts"],
       "rules": {
         "no-restricted-imports": ["error", { "patterns": [{
-          "regex": "^(typeorm|pg|node:fs.*|node:child_process)$|/(db/.*|queue|runner|pool|api|app)\\.ts$",
+          "regex": "^(typeorm|pg|node:fs.*|node:child_process)$|/(db|queue)/|/(runner|pool)\\.ts$",
           "allowTypeImports": true,
           "message": "tools.ts holds policies without I/O: data comes in as arguments, TaskQueue does the writing. Only import type is allowed."
         }] }]
@@ -39,35 +39,17 @@
       "files": ["src/llm/**"],
       "rules": {
         "no-restricted-imports": ["error", { "patterns": [{
-          "regex": "^(typeorm|pg)$|/(db/.*|queue|runner|pool|api|app|tools)\\.ts$",
-          "message": "A model provider knows nothing about the queue or the database: pass everything it needs through CompletionRequest in llm/types.ts."
+          "regex": "^(typeorm|pg)$",
+          "message": "A model provider knows nothing about the database: pass everything it needs through CompletionRequest in llm/types.ts."
         }] }]
       }
     },
     {
-      "files": ["src/queue.ts"],
+      "files": ["src/agents/runner.ts"],
       "rules": {
         "no-restricted-imports": ["error", { "patterns": [{
-          "regex": "/(llm/.*|runner|pool|api|app|tools|roles)\\.ts$",
-          "message": "The queue knows nothing about models or roles. runner.ts makes the decisions and passes ready data here."
-        }] }]
-      }
-    },
-    {
-      "files": ["src/runner.ts"],
-      "rules": {
-        "no-restricted-imports": ["error", { "patterns": [{
-          "regex": "^(typeorm|pg)$|/(llm/(anthropic|claude-cli|codex-cli|cli|mock)|pool|api|app)\\.ts$",
-          "message": "The agent loop writes to the database only through TaskQueue and calls the model only through LlmProvider."
-        }] }]
-      }
-    },
-    {
-      "files": ["src/pool.ts", "src/api.ts"],
-      "rules": {
-        "no-restricted-imports": ["error", { "patterns": [{
-          "regex": "/(llm/(anthropic|claude-cli|codex-cli|cli|mock)|app)\\.ts$",
-          "message": "Only app.ts wires concrete providers; use LlmProvider from llm/types.ts here."
+          "regex": "^(typeorm|pg)$|/pool\\.ts$",
+          "message": "The agent loop writes to the database only through TaskQueue and knows nothing about slots."
         }] }]
       }
     }

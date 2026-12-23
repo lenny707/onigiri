@@ -1,5 +1,6 @@
 import type { DataSource } from "typeorm";
-import { Log, type LogLevel } from "./db/entities.ts";
+import { Log, type LogLevel } from "../db/entities.ts";
+import { clean, errorText } from "../shared/text.ts";
 
 export interface LogContext {
   runId?: string | null;
@@ -22,7 +23,3 @@ export class Logger {
   warn = (event: string, message: string, ctx?: LogContext) => this.write("warn", event, message, ctx);
   error = (event: string, message: string, ctx?: LogContext) => this.write("error", event, message, ctx);
 }
-
-export const errorText = (err: unknown) => (err instanceof Error ? err.message || err.name : String(err));
-
-export const clean = (text: string) => text.replaceAll("\0", "");

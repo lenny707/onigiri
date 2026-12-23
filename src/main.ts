@@ -1,7 +1,7 @@
 import { createApp } from "./app.ts";
 import { DEFAULT_DATABASE_URL } from "./db/data-source.ts";
-import { errorText } from "./logger.ts";
-import { loadRoles } from "./roles.ts";
+import { errorText } from "./shared/text.ts";
+import { loadRoles } from "./roles/roles.ts";
 
 try {
   const roles = loadRoles();

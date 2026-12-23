@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import pg from "pg";
-import { parsePoolConfig, type PoolConfig } from "../src/config.ts";
+import { parsePoolConfig, type PoolConfig } from "../src/config/schema.ts";
 import { DEFAULT_DATABASE_URL } from "../src/db/default-url.ts";
 
 if (existsSync(".env")) process.loadEnvFile(".env");

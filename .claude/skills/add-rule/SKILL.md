@@ -9,7 +9,7 @@ The user states what should hold. Choose how to make it hold, and build it. Do n
 
 ## 1. Look for what exists
 
-Search `CLAUDE.md`, `.claude/`, `.oxlintrc.json`, `scripts/lint-policy.mjs`, `.githooks/` and `test/` for the same topic. Extend or replace what is there: two sources for one rule drift apart. If the rule already holds, show where and stop.
+Search `CLAUDE.md`, `.claude/`, `.oxlintrc.json`, `scripts/policies/`, `docs/architecture.md`, `.githooks/` and `test/` for the same topic. Extend or replace what is there: two sources for one rule drift apart. If the rule already holds, show where and stop.
 
 ## 2. Choose the mechanism
 
@@ -17,9 +17,9 @@ Take the first row that fits. Text only asks the model, while code guarantees th
 
 | The rule | Mechanism | Where |
 |---|---|---|
-| Limits or instructs the agents of the pool, not the agents developing this repository | code or config for a limit, role text for a request | `src/tools.ts`, config versions, `roles/*.md` |
+| Limits or instructs the agents of the pool, not the agents developing this repository | code or config for a limit, role text for a request | `src/agents/tools.ts`, config versions, `roles/*.md` |
 | Is a personal preference of the user, not a matter of this project | memory | the agent's memory, not the repository |
-| Can be checked in the files of the repository | linter rule, policy check or test | `.oxlintrc.json`, `scripts/lint-policy.mjs`, `test/` |
+| Can be checked in the files of the repository | linter rule, policy check, module table or test | `.oxlintrc.json`, `scripts/policies/`, `docs/architecture.md`, `test/` |
 | Forbids a command, tool or file outright | permission `deny` | `.claude/settings.json` |
 | Must happen or be checked at a moment of the session: before a tool call, after an edit, at the end of a turn | hook | `.claude/hooks/`, registered in `.claude/settings.json` |
 | Must hold at commit or push for people too | git hook | `.githooks/` |

@@ -61,6 +61,8 @@ Pick a model in the run form, where models are grouped by provider, or pass `mod
 
 ## Architecture
 
+The modules of the code and their dependencies are described in [docs/architecture.md](docs/architecture.md). This section shows how a task is processed.
+
 ```mermaid
 sequenceDiagram
     actor U as User
@@ -100,7 +102,7 @@ Any unfinished task can be cancelled (`cancelled`). The `tasks` table stores rol
 
 ## Configuration
 
-The config lives only in the database. Press "Configure" next to the pool in the interface; edits are saved automatically (see [Config versions](#config-versions)). An empty database starts with `DEFAULT_CONFIG` from [`src/config.ts`](src/config.ts). The listening address is not part of it: set `PORT` (3000) and `BIND_HOST` (`127.0.0.1`) in `.env`. `pool` defines model slots and providers; `orchestrator` sets spawn limits; `subAgents.defaultModel` selects a fallback model; `queue` controls stale leases and retries; `limits` controls turns and API tokens. Providers are `claude-cli`, `codex-cli` (ChatGPT), `anthropic`, and `mock`. Each model may appear in `pool` once. An optional `subAgentModel` on a pool group overrides `subAgents.defaultModel` for sub-agents started by that group; the order is the orchestrator's explicit choice, the role's `model`, `subAgentModel`, then `subAgents.defaultModel`. `codex debug models` lists the available ChatGPT models. Set `CLAUDE_BIN` in `.env` if Claude is outside `PATH` and `~/.local/bin`, and `CODEX_BIN` if Codex is outside `PATH`.
+The config lives only in the database. Press "Configure" next to the pool in the interface; edits are saved automatically (see [Config versions](#config-versions)). An empty database starts with `DEFAULT_CONFIG` from [`src/config/schema.ts`](src/config/schema.ts). The listening address is not part of it: set `PORT` (3000) and `BIND_HOST` (`127.0.0.1`) in `.env`. `pool` defines model slots and providers; `orchestrator` sets spawn limits; `subAgents.defaultModel` selects a fallback model; `queue` controls stale leases and retries; `limits` controls turns and API tokens. Providers are `claude-cli`, `codex-cli` (ChatGPT), `anthropic`, and `mock`. Each model may appear in `pool` once. An optional `subAgentModel` on a pool group overrides `subAgents.defaultModel` for sub-agents started by that group; the order is the orchestrator's explicit choice, the role's `model`, `subAgentModel`, then `subAgents.defaultModel`. `codex debug models` lists the available ChatGPT models. Set `CLAUDE_BIN` in `.env` if Claude is outside `PATH` and `~/.local/bin`, and `CODEX_BIN` if Codex is outside `PATH`.
 
 ### Config versions
 
@@ -112,7 +114,7 @@ Role files are not versioned: a task keeps the prompt and tools from its start, 
 
 Each `codex-cli` turn is a separate ephemeral `codex exec` in an empty directory with a read-only sandbox. User configuration, shell access, plugins, skills, and Codex's own sub-agents are disabled: otherwise the model would call the built-in `spawn_agent` instead of the queue. `OPENAI_*` and `CODEX_*` variables, except `CODEX_HOME`, are not passed on, so Codex always uses its own login. Codex reports errors only as text, so sign-in, usage-limit, and invalid-request errors are recognized by message and fail immediately; all others are retried.
 
-Roles are Markdown files in [`roles/`](roles/), with frontmatter fields `name`, `description`, and optional `model` and `tools`. A new provider implements `complete` from [`src/llm/types.ts`](src/llm/types.ts) and is registered in `src/app.ts` and `src/config.ts`.
+Roles are Markdown files in [`roles/`](roles/), with frontmatter fields `name`, `description`, and optional `model` and `tools`. A new provider implements `complete` from [`src/llm/types.ts`](src/llm/types.ts) and is registered in `src/app.ts` and `src/config/schema.ts`.
 
 Multiple servers can share a database when each has its own `INSTANCE_ID` and `PORT`. They also share the config versions, so each runs the whole pool of every version in use. The server has no authentication and binds to `127.0.0.1` by default.
 
@@ -134,4 +136,4 @@ Multiple servers can share a database when each has its own `INSTANCE_ID` and `P
 
 ## Project rules
 
-See [contributor rules](CLAUDE.md), [design notes](docs/design.md), and [documentation structure](.claude/rules/documentation.md).
+See [contributor rules](CLAUDE.md), [architecture](docs/architecture.md), [design notes](docs/design.md), and [documentation structure](.claude/rules/documentation.md).

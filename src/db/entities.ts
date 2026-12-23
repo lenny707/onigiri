@@ -1,9 +1,9 @@
 import "reflect-metadata";
 import { Column, Entity, Index, JoinColumn, ManyToOne, PrimaryColumn, PrimaryGeneratedColumn } from "typeorm";
 import type { Relation } from "typeorm";
-import type { PoolConfig } from "../config.ts";
+import type { PoolConfig } from "../config/schema.ts";
 import type { Message, ToolDef, ToolResult } from "../llm/types.ts";
-import type { TaskStatus } from "../transitions.ts";
+import type { TaskStatus } from "../queue/transitions.ts";
 
 export type RunStatus = "running" | "completed" | "failed" | "cancelled";
 

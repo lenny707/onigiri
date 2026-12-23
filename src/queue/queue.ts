@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { In, IsNull, type DataSource, type EntityManager, type FindOptionsWhere, type UpdateResult } from "typeorm";
-import type { ConfigStore } from "./config-store.ts";
-import { ConfigVersion, Run, Session, Task } from "./db/entities.ts";
-import { clean, type Logger } from "./logger.ts";
+import type { ConfigStore } from "../config/store.ts";
+import { ConfigVersion, Run, Session, Task } from "../db/entities.ts";
+import type { Logger } from "../log/logger.ts";
+import { clean } from "../shared/text.ts";
 import { ACTIVE_STATUSES, TRANSITIONS, type Transition } from "./transitions.ts";
 
 export const QUEUE_CHANNEL = "pipe_queue";

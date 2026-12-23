@@ -1,9 +1,9 @@
-import type { PoolConfig, PoolEntry } from "./config.ts";
-import { Session } from "./db/entities.ts";
-import type { Logger } from "./logger.ts";
-import { FatalError, type ContentBlock, type LlmProvider, type ToolUse } from "./llm/types.ts";
-import { ctx, type ClaimedTask, type TaskQueue } from "./queue.ts";
-import type { Roles } from "./roles.ts";
+import type { PoolConfig, PoolEntry } from "../config/schema.ts";
+import { Session } from "../db/entities.ts";
+import type { Logger } from "../log/logger.ts";
+import { FatalError, type ContentBlock, type LlmProvider, type ToolUse } from "../llm/types.ts";
+import { ctx, type ClaimedTask, type TaskQueue } from "../queue/queue.ts";
+import type { Roles } from "../roles/roles.ts";
 import { buildTools, collectResults, planSpawn } from "./tools.ts";
 
 const toolUses = (content: ContentBlock[]) => content.filter((b): b is ToolUse => b.type === "tool_use");

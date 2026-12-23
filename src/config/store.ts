@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { IsNull, type DataSource, type EntityManager } from "typeorm";
-import { DEFAULT_CONFIG, parsePoolConfig, type PoolConfig } from "./config.ts";
-import { ConfigVersion, Run } from "./db/entities.ts";
+import { DEFAULT_CONFIG, parsePoolConfig, type PoolConfig } from "./schema.ts";
+import { ConfigVersion, Run } from "../db/entities.ts";
 
 export const CONFIG_CHANNEL = "pipe_config";
 

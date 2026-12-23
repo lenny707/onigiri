@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
-import type { PoolConfig, PoolEntry } from "./config.ts";
+import type { PoolConfig, PoolEntry } from "../config/schema.ts";
 
 export const TOOL_NAMES = ["spawn_agents", "web_search"] as const;
 

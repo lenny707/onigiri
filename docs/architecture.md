@@ -1,0 +1,65 @@
+# Architecture
+
+How the code is divided into modules, which module may use which, and where new code goes. Reasons behind particular behavior are in the [design notes](design.md); the task flow and states are in the [README](../README.md#architecture).
+
+`npm run lint` reads the tables below and compares them with the imports, so they are always current. A path ending in `/` is a directory. A file belongs to the longest matching module and may import that module freely; any other project file it imports must be listed in its row. "Types only" allows `import type`. Finer limits inside a module, such as "no database access in `tools.ts`", are in `.oxlintrc.json`.
+
+## Server
+
+Requests come in through `http`, agents take work through `agents`, and both meet only in `queue`. `app.ts` connects everything.
+
+| Module | Responsibility | May import | Types only |
+|---|---|---|---|
+| `src/main.ts` | process: environment, start, stop | `src/app.ts`, `src/db/`, `src/roles/`, `src/shared/` | |
+| `src/app.ts` | assembly; the only place that creates concrete model providers | `src/agents/`, `src/config/`, `src/db/`, `src/http/`, `src/llm/`, `src/log/`, `src/queue/`, `src/roles/`, `src/shared/` | |
+| `src/http/` | HTTP server; `routes/` has one file per resource with its input schemas | `src/config/`, `src/db/`, `src/queue/`, `src/roles/`, `src/shared/` | |
+| `src/agents/` | execution: `pool.ts` has slots, heartbeat and retries, `runner.ts` the loop of one task, `tools.ts` the policies without I/O | `src/config/`, `src/db/`, `src/llm/types.ts`, `src/queue/`, `src/roles/`, `src/shared/` | `src/log/` |
+| `src/queue/` | `queue.ts` has the queue transactions and is the only place that changes statuses, `transitions.ts` the table of transitions | `src/db/`, `src/shared/` | `src/config/`, `src/log/` |
+| `src/roles/` | agent roles: loading, validation, choice of a model | | `src/config/` |
+| `src/config/` | `schema.ts` has the pool config and its validation, `store.ts` its versions in the database | `src/db/` | |
+| `src/llm/` | model providers behind the `LlmProvider` interface from `types.ts` | | `src/config/` |
+| `src/log/` | event log: console and database | `src/db/`, `src/shared/` | |
+| `src/db/` | connection, entities, migrations | | `src/config/`, `src/llm/types.ts`, `src/queue/transitions.ts` |
+| `src/shared/` | small functions without state or knowledge of the project | | |
+
+## Client
+
+Browser modules without a build step. Features do not know about each other: `app.js` passes them data and callbacks.
+
+| Module | Responsibility | May import | Types only |
+|---|---|---|---|
+| `public/app.js` | polling, navigation, connecting the features | `public/features/`, `public/shared/` | |
+| `public/features/runs/` | session history, form for a new session, page of a session | `public/shared/` | |
+| `public/features/queue/` | queue on the main screen | `public/shared/` | |
+| `public/features/pool/` | counters and agents | `public/shared/` | |
+| `public/features/task/` | task card with the saved dialog | `public/shared/` | |
+| `public/features/logs/` | logs of a session | `public/shared/` | |
+| `public/features/settings/` | config editor: `draft.js` has the data, `form.js` the controls, `autosave.js` the saving, `settings.js` the dialog | `public/shared/` | |
+| `public/shared/` | DOM, API calls, formatting, elements used by several features | | |
+
+## Scripts
+
+A file directly in `scripts/` is a command: it reads arguments, calls the steps and reports the result.
+
+| Module | Responsibility | May import | Types only |
+|---|---|---|---|
+| `scripts/` | commands started by npm, git hooks and Claude Code hooks | `scripts/lib/`, `scripts/policies/`, `src/app.ts`, `src/db/`, `src/llm/`, `src/roles/`, `src/shared/` | |
+| `scripts/policies/` | repository checks run by `lint-policy.mjs`, one per file | `scripts/lib/` | |
+| `scripts/lib/` | git, ports, `.env`, Postgres and files for the commands | `src/db/default-url.ts` | |
+
+## Where new code goes
+
+| You add | Place |
+|---|---|
+| an API endpoint | the file of its resource in `src/http/routes/`; a new resource gets a new file, registered in `src/http/server.ts` |
+| a change of a task or run | a method in `src/queue/queue.ts`, called from a route or an agent |
+| a tool or a limit for pool agents | `src/agents/tools.ts` |
+| a model provider | a file in `src/llm/`, registered in `src/app.ts` and `src/config/schema.ts` |
+| a screen or panel | a directory in `public/features/`, connected in `public/app.js` |
+| an element or function needed by two features | `public/shared/` |
+| a command | a file in `scripts/` and an npm command; reusable steps go to `scripts/lib/` |
+| a repository check | a file in `scripts/policies/`, registered in `scripts/lint-policy.mjs` |
+
+Tests are not modules: `test/unit/` runs without a database, `test/*.test.ts` with Postgres.
+
+A new module is justified when the code has its own responsibility and none of the existing ones fits. Add its row to the table first: if the row needs almost every other module, the boundary is in the wrong place.

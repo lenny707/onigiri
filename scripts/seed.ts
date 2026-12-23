@@ -4,7 +4,7 @@ import { DEFAULT_DATABASE_URL } from "../src/db/data-source.ts";
 import { Run } from "../src/db/entities.ts";
 import { MockProvider } from "../src/llm/mock.ts";
 import { FatalError, type LlmProvider } from "../src/llm/types.ts";
-import { loadRoles } from "../src/roles.ts";
+import { loadRoles } from "../src/roles/roles.ts";
 
 const COMPLETED = ["Compare three ways to store a task queue", "Prepare a launch plan for an internal portal"];
 const FAILED = "Build a report from an unavailable source";

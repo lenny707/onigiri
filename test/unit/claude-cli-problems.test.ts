@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { DEFAULT_CONFIG } from "../../src/config.ts";
+import { DEFAULT_CONFIG } from "../../src/config/schema.ts";
 import { ClaudeCliProvider } from "../../src/llm/claude-cli.ts";
 import { FatalError } from "../../src/llm/types.ts";
 

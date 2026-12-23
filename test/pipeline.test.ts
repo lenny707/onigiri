@@ -6,7 +6,7 @@ import { z } from "zod";
 import { createApp, type App } from "../src/app.ts";
 import { Agent, Run, Session, Task } from "../src/db/entities.ts";
 import { FatalError, type Completion, type CompletionRequest, type ToolResult } from "../src/llm/types.ts";
-import { loadRoles } from "../src/roles.ts";
+import { loadRoles } from "../src/roles/roles.ts";
 import { makeConfig, openPostgres } from "./support.ts";
 
 type Script = (req: CompletionRequest) => Promise<Completion> | Completion;
