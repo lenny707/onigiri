@@ -1,40 +1,49 @@
-export function toDraft(config) {
-  const pool = config.pool.map((entry) => ({ ...entry }));
-  const row = (model) => pool.find((entry) => entry.model === model) ?? null;
-  for (const entry of pool) entry.subAgentModel = row(entry.subAgentModel);
-  return {
-    pool,
-    orchestrator: { ...config.orchestrator, model: row(config.orchestrator.model) },
-    subAgents: { defaultModel: row(config.subAgents.defaultModel) },
-    queue: { ...config.queue },
-    limits: { ...config.limits },
-  };
+const DAY_MS = 86_400_000;
+
+const RULES = {
+  "orchestrator.maxSpawnRounds": { min: 1 },
+  "subAgents.maxParallel": { min: 1, max: 100 },
+  "limits.maxTurns": { min: 1 },
+  "queue.maxAttempts": { min: 1 },
+  "queue.retryDelayMs": { min: 0, max: DAY_MS },
+  "queue.pollIntervalMs": { min: 1, max: DAY_MS },
+  "queue.heartbeatMs": { min: 1, max: DAY_MS },
+  "queue.staleAfterMs": { min: 1, max: DAY_MS },
+};
+
+export const TIMINGS = ["queue.retryDelayMs", "queue.pollIntervalMs", "queue.heartbeatMs", "queue.staleAfterMs"];
+
+export const toDraft = (config) => structuredClone(config);
+
+export const isChanged = (draft, config) => JSON.stringify(draft) !== JSON.stringify(config);
+
+export function read(draft, path) {
+  const [section, key] = path.split(".");
+  return draft[section][key];
 }
 
-export function toConfig({ pool, orchestrator, subAgents, queue, limits }) {
-  return {
-    pool: pool.map(({ subAgentModel, effort, ...entry }) => ({
-      ...entry,
-      ...(effort && { effort }),
-      ...(subAgentModel && { subAgentModel: subAgentModel.model }),
-    })),
-    orchestrator: { ...orchestrator, model: orchestrator.model?.model ?? "" },
-    subAgents: { defaultModel: subAgents.defaultModel?.model ?? "" },
-    queue,
-    limits,
-  };
+export function write(draft, path, value) {
+  const [section, key] = path.split(".");
+  draft[section][key] = value;
 }
 
-export function removeGroup(draft, row) {
-  draft.pool.splice(draft.pool.indexOf(row), 1);
-  for (const other of draft.pool) if (other.subAgentModel === row) other.subAgentModel = null;
-  if (draft.orchestrator.model === row) draft.orchestrator.model = null;
-  if (draft.subAgents.defaultModel === row) draft.subAgents.defaultModel = null;
+function numberProblem(value, { min, max = Infinity }) {
+  if (Number.isSafeInteger(value) && value >= min && value <= max) return null;
+  return max === Infinity ? `Enter a whole number, ${min} or more` : `Enter a whole number from ${min} to ${max}`;
 }
 
-export function addGroup(draft) {
-  const names = new Set(draft.pool.map((row) => row.name));
-  let n = draft.pool.length + 1;
-  while (names.has(`agent-${n}`)) n++;
-  draft.pool.push({ name: `agent-${n}`, provider: draft.pool.at(-1)?.provider ?? "claude-cli", model: "", count: 1, effort: "medium", fallbacks: false, subAgentModel: null });
+export function findProblems(draft) {
+  const problems = {};
+  for (const [path, rule] of Object.entries(RULES)) {
+    const problem = numberProblem(read(draft, path), rule);
+    if (problem) problems[path] = problem;
+  }
+  for (const section of ["orchestrator", "subAgents"]) {
+    if (!draft[section].model) problems[`${section}.model`] = "Choose a model";
+  }
+  const { heartbeatMs, staleAfterMs } = draft.queue;
+  if (!problems["queue.heartbeatMs"] && !problems["queue.staleAfterMs"] && staleAfterMs < heartbeatMs * 3) {
+    problems["queue.staleAfterMs"] = `Must be at least three heartbeats: ${heartbeatMs * 3}`;
+  }
+  return problems;
 }

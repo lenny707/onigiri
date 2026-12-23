@@ -8,8 +8,6 @@ import { Id, TASK_SUMMARY } from "../schemas.ts";
 
 const NewRun = z.strictObject({
   prompt: z.string().trim().min(1).max(100_000),
-  role: z.string().optional(),
-  model: z.string().optional(),
 });
 const RunsQuery = z.object({
   q: z.string().trim().max(200).default(""),
@@ -33,13 +31,11 @@ export function runRoutes(app: FastifyInstance, { db, configs, roles, queue }: A
   });
 
   app.post("/api/runs", async (req, reply) => {
-    const body = NewRun.parse(req.body);
+    const { prompt } = NewRun.parse(req.body);
     const { version, config } = configs.current;
-    const role = body.role ?? config.orchestrator.role;
-    const model = body.model ?? config.orchestrator.model;
+    const { role, model } = config.orchestrator;
     if (!roles.has(role)) return reply.code(400).send({ error: `There is no role "${role}"` });
-    if (!config.pool.some((p) => p.model === model)) return reply.code(400).send({ error: `Model "${model}" is not in the pool` });
-    return reply.code(201).send(await queue.createRun(body.prompt, role, model, version));
+    return reply.code(201).send(await queue.createRun(prompt, role, model, version));
   });
 
   app.get("/api/runs/:id", async (req, reply) => {

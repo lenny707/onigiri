@@ -10,16 +10,18 @@ const VersionId = z.object({ version: z.coerce.number().int().min(1).max(2_147_4
 const ConfigEdit = z.strictObject({ baseVersion: z.number().int().positive(), config: z.unknown() });
 const VersionsQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
 
-export function configRoutes(app: FastifyInstance, { db, configs, roles, mock, onConfigSaved }: ApiDeps): void {
+export function configRoutes(app: FastifyInstance, { db, configs, roles, mock, listModels, onConfigSaved }: ApiDeps): void {
   app.get("/api/config", async () => {
     const { version, config } = configs.current;
     return {
       version,
       config,
-      mock: mock || config.pool.some((p) => p.provider === "mock"),
+      mock,
       roles: [...roles.values()].map(({ name, description, tools }) => ({ name, description, tools })),
     };
   });
+
+  app.get("/api/models", () => listModels());
 
   app.put("/api/config", async (req) => {
     const { baseVersion, config: raw } = ConfigEdit.parse(req.body);

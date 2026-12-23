@@ -13,7 +13,7 @@ function fake(output: string, prefix = "fake-claude-") {
   chmodSync(bin, 0o755);
   return new ClaudeCliProvider({ PATH: process.env.PATH }, bin);
 }
-const request = { agent: DEFAULT_CONFIG.pool[0]!, maxTokens: 1, system: "", tools: [], messages: [{ role: "user" as const, content: "task" }], signal: new AbortController().signal };
+const request = { agent: DEFAULT_CONFIG.orchestrator, system: "", tools: [], messages: [{ role: "user" as const, content: "task" }], signal: new AbortController().signal };
 
 test("the claude check reports that it is not installed or not signed in", async () => {
   assert.equal(await fake('{"loggedIn":true}').problem(), null);

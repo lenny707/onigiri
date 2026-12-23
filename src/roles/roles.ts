@@ -2,14 +2,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
-import type { PoolConfig, PoolEntry } from "../config/schema.ts";
+import type { PoolConfig } from "../config/schema.ts";
 
 export const TOOL_NAMES = ["spawn_agents", "web_search"] as const;
 
 const FrontmatterSchema = z.strictObject({
   name: z.string().regex(/^[\w-]+$/),
   description: z.string().min(1),
-  model: z.string().optional(),
   tools: z.array(z.enum(TOOL_NAMES)).default([]),
 });
 
@@ -36,20 +35,11 @@ export function loadRoles(dir = "roles"): Roles {
   return roles;
 }
 
-const inPool = (model: string | undefined, config: PoolConfig) => config.pool.some((p) => p.model === model);
-
 export class RoleMismatchError extends Error {
   statusCode = 400;
 }
 
 export function checkRoles(config: PoolConfig, roles: Roles): void {
   const { role } = config.orchestrator;
-  if (!roles.has(role)) throw new RoleMismatchError(`There is no orchestrator role "${role}" in roles/`);
-  for (const { name, model } of roles.values()) {
-    if (model && !inPool(model, config)) throw new RoleMismatchError(`Role "${name}": model "${model}" is not in pool`);
-  }
-}
-
-export function subAgentModel(role: Role, parent: PoolEntry, config: PoolConfig): string {
-  return (inPool(role.model, config) ? role.model : undefined) ?? parent.subAgentModel ?? config.subAgents.defaultModel;
+  if (!roles.get(role)?.tools.includes("spawn_agents")) throw new RoleMismatchError(`There is no role "${role}" with the tool spawn_agents in roles/`);
 }

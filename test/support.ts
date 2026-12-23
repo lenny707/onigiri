@@ -40,13 +40,9 @@ export async function openPostgres() {
 
 export const makeConfig = (patch: Record<string, unknown> = {}): PoolConfig =>
   parsePoolConfig({
-    orchestrator: { role: "orchestrator", model: "big", maxSubAgents: 3, maxSpawnRounds: 2 },
-    subAgents: { defaultModel: "small" },
-    pool: [
-      { name: "big", provider: "mock", model: "big", count: 1 },
-      { name: "small", provider: "mock", model: "small", count: 3 },
-    ],
+    orchestrator: { role: "orchestrator", provider: "claude-cli", model: "big", maxSpawnRounds: 2 },
+    subAgents: { provider: "claude-cli", model: "small", maxParallel: 3 },
     queue: { pollIntervalMs: 50, heartbeatMs: 50, staleAfterMs: 400, maxAttempts: 3, retryDelayMs: 10 },
-    limits: { maxTurns: 10, maxTokens: 1000 },
+    limits: { maxTurns: 10 },
     ...patch,
   });

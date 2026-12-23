@@ -21,6 +21,10 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 ## Config versions
 
 - Versions are never edited in place, even unused ones: a session may pin a version at the same moment it is being saved. Saves are serialized by an advisory lock, and `baseVersion` prevents one browser tab from silently overwriting another.
+- The only exception is a migration that changes the config format: it rewrites stored versions, so the code knows a single format. Unfinished tasks get the models of the converted version.
+- Agents take tasks by kind, orchestrator or sub-agent, not by model: both may use the same model with different effort.
+- There is one orchestrator slot per version. It is released while sub-agents work, so several sessions can progress at once.
+- Edits are saved only on request. A version made from every keystroke filled the history with states nobody wanted.
 - Slots belong to a version instead of being shared, so an edit cannot take agents away from a running session. The cost is that agent counts of versions in use add up.
 - Lease timings come from the pinned version on both sides, in the heartbeat and in `reapStale`. Otherwise lowering `staleAfterMs` would take tasks away from live agents that still use an old `heartbeatMs`. Pool upkeep and expiry of agent rows use constants for the same reason.
 - `PORT` and `BIND_HOST` stay in the environment: the server needs them before anyone can edit the config, and the unauthenticated interface must not be able to expose itself to the network.
@@ -32,9 +36,8 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 - The internal dialog format is the Messages API format; other providers convert it themselves.
 - `claude -p` cannot receive a custom tool without MCP, so the decision to start sub-agents is returned as structured output. It runs in an empty directory without personal settings, hooks, `CLAUDE.md`, or MCP, and without inherited `ANTHROPIC_*` and `CLAUDE*` variables, because the server may itself have been started from Claude Code or with an API key.
 - The official installer puts `claude` in `~/.local/bin`, which may be missing from the server's `PATH`.
-- For `claude-cli`, only service failures are retried: sign-in and subscription limits do not fix themselves quickly. For `anthropic`, 408, 409, 429, 5xx, and connection failures are retried; other 4xx errors are not.
-- An empty `ANTHROPIC_API_KEY` from `.env` is removed so that it does not override `ant auth login`. The SDK has no error class for missing credentials, so they are recognized by message.
-- `fallbacks` and `limits.maxTokens` apply only to `anthropic`. `fallbacks` lets another model take a request declined by the classifier.
+- For `claude-cli`, only service failures are retried: sign-in and subscription limits do not fix themselves quickly.
+- Model lists are not checked on saving: a model may disappear from the list of a provider, and that must not block other edits.
 
 ## Logs and interface
 

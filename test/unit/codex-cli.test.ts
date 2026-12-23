@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DEFAULT_CONFIG } from "../../src/config/schema.ts";
-import { CodexCliProvider, codexEnv, strictSchema } from "../../src/llm/codex-cli.ts";
+import { CODEX_MODELS, CodexCliProvider, codexEnv, strictSchema } from "../../src/llm/codex-cli.ts";
 import { FatalError, type CompletionRequest } from "../../src/llm/types.ts";
 import { loadRoles } from "../../src/roles/roles.ts";
 import { buildTools } from "../../src/agents/tools.ts";
@@ -28,9 +28,9 @@ ${body}`);
 
 const config = DEFAULT_CONFIG;
 const roles = loadRoles();
-const agent = config.pool.find((p) => p.provider === "codex-cli")!;
+const agent = { provider: "codex-cli", model: "gpt-6.2-sol", effort: "medium" } as const;
 const request = (role: string, signal = new AbortController().signal): CompletionRequest => ({
-  agent, maxTokens: 1, system: roles.get(role)!.prompt, tools: buildTools(roles.get(role)!, roles, config),
+  agent, system: roles.get(role)!.prompt, tools: buildTools(roles.get(role)!, roles, config),
   messages: [{ role: "user", content: "task" }], signal,
 });
 const textOf = async (provider: CodexCliProvider, role: string) => ((await provider.complete(request(role))).content[0] as any).text;
@@ -74,6 +74,13 @@ test("a missing codex or sign-in is explained clearly", async () => {
   await assert.rejects(new CodexCliProvider({}, "/missing/codex").complete(request("analyst")), FatalError);
   assert.match((await fake("process.exitCode = 1;").problem())!, /codex is not signed in/);
   assert.equal(await fake("").problem(), null);
+});
+
+test("the model list comes from codex without hidden models, the built-in list replaces a failure", async () => {
+  const list = JSON.stringify({ models: [{ slug: "new", visibility: "list" }, { slug: "internal", visibility: "hide" }] });
+  assert.deepEqual(await fake(`if (args.join(" ") === "debug models") console.log(${JSON.stringify(list)});`).models(), ["new"]);
+  assert.deepEqual(await fake("console.log('{\"models\":[]}');").models(), CODEX_MODELS);
+  assert.deepEqual(await new CodexCliProvider({}, "/missing/codex").models(), CODEX_MODELS);
 });
 
 test("in a strict schema all fields are required, and optional ones allow null", () => {

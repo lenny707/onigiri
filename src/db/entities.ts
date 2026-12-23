@@ -29,7 +29,7 @@ export class Run {
 }
 
 @Entity("tasks")
-@Index("tasks_queue_idx", ["model", "priority", "queuedAt"], { where: "status = 'queued'" })
+@Index("tasks_queue_idx", ["priority", "queuedAt"], { where: "status = 'queued'" })
 export class Task {
   @PrimaryGeneratedColumn("uuid") id: string;
 

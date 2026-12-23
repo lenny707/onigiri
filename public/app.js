@@ -2,7 +2,7 @@ import { mountLogs, renderLogs, resetLogs } from "./features/logs/logs.js";
 import { renderCounts, renderPool } from "./features/pool/pool.js";
 import { renderQueue } from "./features/queue/queue.js";
 import { historyPath, mountHistory, renderHistory } from "./features/runs/history.js";
-import { focusPrompt, mountNewRun, showNewRun, syncModels } from "./features/runs/new-run.js";
+import { focusPrompt, mountNewRun, showNewRun } from "./features/runs/new-run.js";
 import { renderRun } from "./features/runs/run-page.js";
 import { openSettings, syncSettings, whenSaved } from "./features/settings/settings.js";
 import { mountTaskCard, openTask } from "./features/task/task-card.js";
@@ -75,7 +75,6 @@ async function refresh() {
 async function loadConfig() {
   const next = await api("/api/config");
   if (config && next.version < config.version) return;
-  syncModels(next.config, config?.config);
   config = next;
   syncSettings(config);
   $("mock").hidden = !config.mock;

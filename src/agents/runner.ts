@@ -1,4 +1,4 @@
-import type { PoolConfig, PoolEntry } from "../config/schema.ts";
+import type { ModelSettings, PoolConfig } from "../config/schema.ts";
 import { Session } from "../db/entities.ts";
 import type { Logger } from "../log/logger.ts";
 import { FatalError, type ContentBlock, type LlmProvider, type ToolUse } from "../llm/types.ts";
@@ -12,7 +12,7 @@ const textOf = (content: ContentBlock[]) => content.map((b) => (b.type === "text
 export class TaskRunner {
   constructor(private queue: TaskQueue, private roles: Roles, private log: Logger) {}
 
-  async run(task: ClaimedTask, config: PoolConfig, agent: PoolEntry, llm: LlmProvider, signal: AbortSignal): Promise<void> {
+  async run(task: ClaimedTask, config: PoolConfig, agent: ModelSettings, llm: LlmProvider, signal: AbortSignal): Promise<void> {
     const role = this.roles.get(task.role);
     if (!role) throw new FatalError(`Role "${task.role}" is not defined in roles/`);
 
@@ -22,7 +22,6 @@ export class TaskRunner {
       signal.throwIfAborted();
       const reply = await llm.complete({
         agent,
-        maxTokens: config.limits.maxTokens,
         system: session.system,
         tools: session.tools,
         messages: session.messages,
@@ -55,7 +54,6 @@ export class TaskRunner {
         roles: this.roles,
         config,
         role,
-        agent,
         spawnRounds: session.spawnRounds,
       });
       for (const r of rejected) await this.log.warn("tool.rejected", r.content as string, ctx(task));
