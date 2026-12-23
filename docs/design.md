@@ -45,6 +45,7 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 - List endpoints omit prompts and results, which are large and needed only in the task card.
 - History search uses the `und-x-icu` collation: the databases created by `db:local` have the `C` locale, where `ILIKE` ignores case only for Latin letters.
 - All text enters the page through text nodes, so model replies cannot become markup.
+- The server reads `public/` once at startup. Reading it on every request paired a new interface with old server code after `git pull`: the page called endpoints that the running process did not have. The cost is a restart to see interface changes, which `npm run dev` does itself.
 
 ## Database container
 
