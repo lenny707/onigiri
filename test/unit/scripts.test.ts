@@ -203,8 +203,9 @@ function linkedWorktree() {
   execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"]);
   const path = join(root, "linked");
   execFileSync("git", ["-C", root, "worktree", "add", "-q", path]);
+  mkdirSync(join(path, "src"));
   const inLinked = (command: string, input: object = {}) =>
-    spawnSync(process.execPath, [fileOf("scripts/session-journal.mjs"), command], { encoding: "utf8", input: JSON.stringify({ session_id: SESSION, cwd: path, ...input }), env: { ...process.env, CLAUDE_PROJECT_DIR: path } });
+    spawnSync(process.execPath, [fileOf("scripts/session-journal.mjs"), command], { encoding: "utf8", input: JSON.stringify({ session_id: SESSION, cwd: join(path, "src"), ...input }), env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
   return { drafts: join(path, ".claude", "sessions"), inLinked };
 }
 
@@ -213,6 +214,9 @@ test("a session started in a worktree writes its journal there, and the hook cop
   const started = inLinked("start").stdout;
   assert.ok(started.includes(`Create it as ${drafts}/`));
   assert.ok(started.includes(`"${directory()}"`));
+  const foreign = join(root, "foreign");
+  execFileSync("git", ["init", "-q", foreign]);
+  assert.ok(inLinked("start", { cwd: foreign }).stdout.includes(`Create it as ${directory()}/`));
 
   write("linked/.claude/sessions/2020-01-01-other-99999999.md", "a journal of another session");
   write("linked/.claude/sessions/2020-01-01-draft-0123abcd.md", entry({ topic: "first" }));

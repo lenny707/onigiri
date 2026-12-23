@@ -17,18 +17,21 @@ const input = JSON.parse(readFileSync(0, "utf8"));
 const sessionId = String(input.session_id ?? "").replaceAll(/[^\w-]/g, "");
 if (!sessionId) process.exit(0);
 const shortId = sessionId.slice(0, 8);
-const [checkout, mainCheckout] = checkouts();
+const project = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
+const own = checkoutOf(project);
+const current = checkoutOf(input.cwd || project);
+const mainCheckout = own.main;
+const checkout = current.main === mainCheckout ? current.root : own.root;
 const directory = join(checkout, ".claude", "sessions");
 const sharedDirectory = join(mainCheckout, ".claude", "sessions");
 
-function checkouts() {
-  const project = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
+function checkoutOf(path) {
   try {
-    const args = ["-C", project, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"];
+    const args = ["-C", path, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"];
     const [root, gitDirectory] = execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n");
-    return [root, dirname(gitDirectory)];
+    return { root, main: dirname(gitDirectory) };
   } catch {
-    return [project, project];
+    return { root: path, main: path };
   }
 }
 
@@ -62,10 +65,10 @@ function copyJournal(source, target) {
 }
 
 function findJournal() {
-  const own = journalIn(directory);
+  const local = journalIn(directory);
   const shared = journalIn(sharedDirectory);
-  if (!shared || (own && statSync(own).mtimeMs >= statSync(shared).mtimeMs)) return own;
-  return shared === own ? own : copyJournal(shared, directory);
+  if (!shared || (local && statSync(local).mtimeMs >= statSync(shared).mtimeMs)) return local;
+  return shared === local ? local : copyJournal(shared, directory);
 }
 
 function share(path) {
