@@ -16,6 +16,7 @@ const WORKTREE_FIRST_PORT = String(randomFirstPort());
 let pg: Awaited<ReturnType<typeof openPostgres>>;
 let databaseUrl: string;
 let repo: string;
+let origin: string;
 
 const worktree = (args: string[], opts: { cwd?: string; url?: string } = {}) =>
   promisify(execFile)(process.execPath, ["--import", import.meta.resolve("tsx"), script, ...args], {
@@ -34,9 +35,13 @@ before(async () => {
   git("init", "-q", "-b", "main");
   git("add", "-A");
   git("commit", "-qm", "init");
+  origin = mkdtempSync(join(tmpdir(), "pipe-origin-"));
+  execFileSync("git", ["init", "-q", "--bare", origin]);
+  git("remote", "add", "origin", origin);
+  git("push", "-q", "origin", "HEAD:stage");
 });
 after(async () => {
-  rmSync(repo, { recursive: true, force: true });
+  for (const path of [repo, origin]) rmSync(path, { recursive: true, force: true });
   await pg.close();
 });
 
@@ -53,6 +58,7 @@ test("a worktree cannot be created twice or removed from inside, and only --forc
 
 test("an invalid call and a foreign server are rejected", async () => {
   await assert.rejects(worktree(["new"]), /Usage/);
+  await assert.rejects(worktree(["rm", "stage", "--force"]), /permanent checkout/);
   await assert.rejects(worktree(["list", slug]), /Usage/);
   await assert.rejects(worktree(["new", slug], { url: "postgres://pipe@db.example.com/pipe" }), /only on a local Postgres/);
 });

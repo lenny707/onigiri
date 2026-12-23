@@ -47,7 +47,7 @@ Then imagine a refactoring that keeps the behavior: the test must survive it.
 
 ## Before merging: time
 
-A successful `npm test` ends with the test times. The same report is in the log of the CI run, and `gh pr checks` does not show it: read it after CI passes, and compare with the last run on `main` to see what your change slowed down. For each slow test that your change added or slowed down, run its file alone to exclude a busy machine, then find what takes the time and try, in this order:
+A successful `npm test` ends with the test times. The same report is in the log of the CI run, and `gh pr checks` does not show it: read it after CI passes, and compare with the last run on `stage` to see what your change slowed down. For each slow test that your change added or slowed down, run its file alone to exclude a busy machine, then find what takes the time and try, in this order:
 
 1. a lower level;
 2. less data or fewer steps that show the same failure;

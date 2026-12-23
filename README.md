@@ -22,6 +22,7 @@ How agents develop the project:
 - [Harness](docs/harness.md): rules, skills, hooks, checks and data files
 - [CLAUDE.md](CLAUDE.md): instructions for agents, from a request to a merged pull request
 - [Development](docs/development.md): watch mode, checks, feature worktrees
+- [Releases](docs/releases.md): `stage` and `main`, versions, change history
 - [Testing](docs/testing.md): test levels and tools
 
 The application:
