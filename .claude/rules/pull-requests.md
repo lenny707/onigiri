@@ -37,7 +37,7 @@ What each branch type adds:
 
 ## Before opening and after every push
 
-Read `git diff origin/main...HEAD` next to the description:
+Read `git diff origin/<base>...HEAD`, where `<base>` is the target branch of the PR, next to the description:
 
 1. Every statement has a change in the diff or a command that was really run. Remove the rest, including plans and unfinished work.
 2. Every noticeable change in the diff is in the description, including side changes and breaking ones.

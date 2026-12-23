@@ -1,6 +1,6 @@
 # Agent pool
 
-A tool, not a business application: an orchestrator and sub-agents work through a queue in Postgres. The main value is correctness under failures and concurrency. The design, diagrams and settings are described in [README.md](README.md).
+This repository is training in the AI SDLC, development carried out by agents, so the harness and the process matter as much as the application. The application is a tool, not a business application: an orchestrator and sub-agents work through a queue in Postgres. The main value is correctness under failures and concurrency. The documents are listed in [README.md](README.md); the task flow is in [docs/architecture.md](docs/architecture.md).
 
 ## You are one in a line of agents
 
@@ -19,7 +19,7 @@ If you had to figure out something basic (architecture, startup, tests), write d
 
 ## Working on a feature
 
-Every new feature, fix or other change to the repository is done in its own worktree and its own branch: GitHub accepts changes to `main` only through a PR. Questions, reviews and edits to work already in progress do not need a new worktree.
+Every new feature, fix or other change to the repository is done in its own worktree and its own branch: GitHub accepts changes to `main` and `stage` only through a PR. Questions, reviews and edits to work already in progress do not need a new worktree.
 
 Branch template: `<type>/<slug>`, where `<slug>` is 2–4 English words joined by hyphens, for example `feature/run-search`. `wt:new` and a GitHub ruleset check it. Types:
 
@@ -33,7 +33,7 @@ Branch template: `<type>/<slug>`, where `<slug>` is 2–4 English words joined b
 2. **Work only in the worktree.** Move into it (`EnterWorktree` with `path`, if the tool exists). Server: `npm run start:mock` in the background from the worktree folder; the port comes from its `.env`.
 3. **Check and commit.** `npm run check` passes in the worktree, and the changes are committed to the feature branch.
 4. **Show proof** in the session:
-   - interface — a screenshot of the changed screen from the running worktree, attached as a file (`SendUserFile`, if available); how to take one is described in [README.md](README.md#feature-worktrees);
+   - interface — a screenshot of the changed screen from the running worktree, attached as a file (`SendUserFile`, if available); how to take one is described in [docs/development.md](docs/development.md#feature-worktrees);
    - everything else — output that shows the new behavior: a test, an API response, a log or a database query. "The checks passed" alone is not enough.
 5. **Open a PR.** `git push -u origin <type>/<slug>` (the hook runs the full check), then `gh pr create --base main` with a description in the format of [.claude/rules/pull-requests.md](.claude/rules/pull-requests.md). No secrets or personal data. Wait for CI: `gh pr checks <number> --watch`. Fix a failed check in the same worktree.
 6. **Ask for confirmation** to merge, giving the PR link, the proof and the CI state. Do not merge without an explicit yes. After comments or new commits, repeat steps 3–6: an earlier yes does not cover them.
