@@ -60,6 +60,6 @@ A file directly in `scripts/` is a command: it reads arguments, calls the steps 
 | a command | a file in `scripts/` and an npm command; reusable steps go to `scripts/lib/` |
 | a repository check | a file in `scripts/policies/`, registered in `scripts/lint-policy.mjs` |
 
-Tests are not modules: `test/unit/` runs without a database, `test/*.test.ts` with Postgres.
+Tests are not modules: `test/unit/` runs without a database, `test/*.test.ts` with Postgres. The levels are described in [testing.md](testing.md).
 
 A new module is justified when the code has its own responsibility and none of the existing ones fits. Add its row to the table first: if the row needs almost every other module, the boundary is in the wrong place.

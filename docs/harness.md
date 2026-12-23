@@ -29,6 +29,7 @@ Rules and skills are requests to the model. Only hooks and lint checks enforce s
 - [git-language](../.claude/rules/git-language.md), [repository-language](../.claude/rules/repository-language.md): English in the repository and on GitHub
 - [harness](../.claude/rules/harness.md): how to add to this list and how to summarize such changes
 - [naming](../.claude/rules/naming.md): equal parameters have equal names
+- [tests](../.claude/rules/tests.md): which tests to write, how to prove them, what to do with slow ones
 
 ### Skills
 
@@ -51,10 +52,12 @@ Rules and skills are requests to the model. Only hooks and lint checks enforce s
 - [harness](../scripts/policies/harness.mjs): this list is complete
 - [language](../scripts/policies/language.mjs): no Cyrillic text
 - [modules](../scripts/policies/modules.mjs): imports follow the module tables
+- [tests](../scripts/policies/tests.mjs): tests check something, run, have unique names and stay on their level
 
 ### npm scripts
 
 - `npm run check`: types, linter, tests and coverage
+- `npm test`: all tests, coverage and the [test times](testing.md)
 - `npm run backlog`: tasks by status and priority, journals to review
 - `npm run wt:new`, `npm run wt:rm`: create and remove a worktree with its database
 
@@ -63,3 +66,4 @@ Rules and skills are requests to the model. Only hooks and lint checks enforce s
 - [backlog](../backlog/): tasks by category, with status and priority
 - [backlog/sessions.md](../backlog/sessions.md): reviewed journals and the tasks they gave
 - `.claude/sessions/`: session journals, only on the developer's machine
+- [test/slow-tests.json](../test/slow-tests.json): accepted slow tests with the reason

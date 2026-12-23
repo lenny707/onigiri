@@ -5,13 +5,14 @@ import { checkDocLinks } from "./policies/doc-links.mjs";
 import { checkHarness } from "./policies/harness.mjs";
 import { checkLanguage } from "./policies/language.mjs";
 import { checkModules } from "./policies/modules.mjs";
+import { checkTests } from "./policies/tests.mjs";
 
 const root = process.argv[2] ?? fileURLToPath(new URL("../", import.meta.url));
-const errors = (await Promise.all([checkComments, checkLanguage, checkDocLinks, checkModules, checkBacklog, checkHarness].map((check) => check(root)))).flat();
+const errors = (await Promise.all([checkComments, checkLanguage, checkDocLinks, checkModules, checkBacklog, checkHarness, checkTests].map((check) => check(root)))).flat();
 
 if (errors.length) {
   console.error(errors.join("\n"));
   process.exitCode = 1;
 } else {
-  console.log("Module boundaries, documentation, backlog, harness, no-comments and English-only policies passed.");
+  console.log("Module boundaries, documentation, backlog, harness, tests, no-comments and English-only policies passed.");
 }
