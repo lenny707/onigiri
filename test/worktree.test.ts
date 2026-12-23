@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseEnv, promisify } from "node:util";
 import pgClient from "pg";
-import { openPostgres } from "./support.ts";
+import { openPostgres, randomFirstPort } from "./support.ts";
 
 const run = promisify(execFile);
 const script = (name: string) => fileURLToPath(new URL(`../scripts/${name}.ts`, import.meta.url));
@@ -17,6 +18,7 @@ const tsx = import.meta.resolve("tsx");
 
 const tag = `test-${randomBytes(4).toString("hex")}`;
 const [runSearch, darkTheme, keepWork, broken] = ["run-search", "dark-theme", "keep-work", "broken"].map((name) => `${tag}-${name}`) as [string, string, string, string];
+const firstPort = randomFirstPort();
 const databaseOf = (slug: string) => `pipe_wt_${slug.replaceAll("-", "_")}`;
 
 let pg: Awaited<ReturnType<typeof openPostgres>>;
@@ -29,7 +31,7 @@ const commit = (dir: string, message: string) => {
   execFileSync("git", ["-C", dir, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", message]);
 };
 const worktree = (...args: string[]) =>
-  run(process.execPath, ["--import", tsx, script("worktree"), ...args], { cwd: repo, env: { ...process.env, DATABASE_URL: databaseUrl } });
+  run(process.execPath, ["--import", tsx, script("worktree"), ...args], { cwd: repo, env: { ...process.env, DATABASE_URL: databaseUrl, WORKTREE_FIRST_PORT: String(firstPort) } });
 const pathOf = (slug: string) => join(repo, ".claude", "worktrees", slug);
 const envOf = (slug: string) => parseEnv(readFileSync(join(pathOf(slug), ".env"), "utf8"));
 const writeSeed = (command: string) => {
@@ -75,6 +77,7 @@ test("a worktree gets a branch, its own database and port, and is removed comple
   assert.equal(readFileSync(join(pathOf(runSearch), "seeded"), "utf8"), first.DATABASE_URL);
   assert.equal(first.CLAUDE_BIN, "/opt/claude");
   assert.notEqual(first.PORT, second.PORT);
+  for (const { PORT } of [first, second]) assert.ok(Number(PORT) >= firstPort && Number(PORT) < firstPort + 900);
 
   await worktree("rm", runSearch);
   await worktree("rm", darkTheme);
@@ -90,7 +93,12 @@ test("cleanup does not lose uncommitted or unmerged work and does not touch a ru
   await assert.rejects(worktree("rm", keepWork), /uncommitted changes/);
   commit(pathOf(keepWork), "feature");
 
-  const server = createServer().listen(Number(envOf(keepWork).PORT), "127.0.0.1");
+  const port = Number(envOf(keepWork).PORT);
+  const server = createServer((socket) => socket.destroy()).listen(port, "127.0.0.1");
+  await once(server, "listening");
+  const foreign = connect(port, "127.0.0.1").on("error", () => {});
+  foreign.write("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+  await once(foreign, "connect");
   await assert.rejects(worktree("rm", keepWork), /still running on port/);
   await new Promise((resolve) => server.close(resolve));
   assert.deepEqual(await databases(), [databaseOf(keepWork)]);
