@@ -26,7 +26,7 @@ Branch template: `feature/<slug>`, where `<slug>` is 2–4 English words joined 
 2. **Work only in the worktree.** Move into it (`EnterWorktree` with `path`, if the tool exists). Server: `npm run start:mock` in the background from the worktree folder; the port comes from its `.env`.
 3. **Check and commit.** `npm run check` passes in the worktree, and the changes are committed to the feature branch.
 4. **Show proof** in the session:
-   - interface — a screenshot of the changed screen from the running worktree, attached as a file (`SendUserFile`, if available); how to take one is described in [docs/README.md](docs/README.md#feature-worktrees);
+   - interface — a screenshot of the changed screen from the running worktree, attached as a file (`SendUserFile`, if available); how to take one is described in [README.md](README.md#feature-worktrees);
    - everything else — output that shows the new behavior: a test, an API response, a log or a database query. "The checks passed" alone is not enough.
 5. **Open a PR.** `git push -u origin feature/<slug>` (the hook runs the full check), then `gh pr create --base main` with a description: problem, solution, verification. No secrets or personal data. Wait for CI: `gh pr checks <number> --watch`. Fix a failed check in the same worktree.
 6. **Ask for confirmation** to merge, giving the PR link, the proof and the CI state. Do not merge without an explicit yes. After comments or new commits, repeat steps 3–6: an earlier yes does not cover them.
