@@ -23,6 +23,6 @@ try {
   process.on("SIGTERM", () => void shutdown());
 } catch (err) {
   const refused = (err as { code?: string }).code === "ECONNREFUSED";
-  console.error(refused ? "Postgres is unavailable. Run `npm run db` (Docker) or `npm run db:local`." : errorText(err));
+  console.error(refused ? "Postgres is unavailable. Run `npm run db` (Podman) or `npm run db:local`." : errorText(err));
   process.exit(1);
 }
