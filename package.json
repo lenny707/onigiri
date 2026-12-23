@@ -11,7 +11,7 @@
     "start:mock": "LLM_PROVIDER=mock tsx src/main.ts",
     "dev": "tsx watch --clear-screen=false --include \"roles/*.md\" --include .env src/main.ts",
     "dev:mock": "LLM_PROVIDER=mock npm run dev",
-    "db": "docker compose up -d --wait",
+    "db": "tsx scripts/podman-db.ts",
     "db:local": "tsx scripts/local-db.ts",
     "db:seed": "tsx scripts/seed.ts",
     "wt:new": "tsx scripts/worktree.ts new",

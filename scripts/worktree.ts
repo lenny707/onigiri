@@ -76,7 +76,7 @@ async function openServer(): Promise<pg.Client> {
   } catch (err) {
     if ((err as { code?: string }).code !== "ECONNREFUSED" || serverUrl !== DEFAULT_DATABASE_URL) throw err;
   }
-  if (!existsSync(join(mainRoot, ".pgdata")) && dockerAvailable()) {
+  if (!existsSync(join(mainRoot, ".pgdata")) && podmanAvailable()) {
     execFileSync("npm", ["run", "db"], { cwd: mainRoot, stdio: "inherit" });
     return connectToServer();
   }
@@ -96,9 +96,9 @@ async function openServer(): Promise<pg.Client> {
   throw new Error(`Postgres did not start, see details in ${logPath}`);
 }
 
-function dockerAvailable(): boolean {
+function podmanAvailable(): boolean {
   try {
-    execFileSync("docker", ["info"], { stdio: "ignore" });
+    execFileSync("podman", ["info"], { stdio: "ignore" });
     return true;
   } catch {
     return false;

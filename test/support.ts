@@ -15,7 +15,7 @@ export async function openPostgres() {
   if (!["127.0.0.1", "localhost", "[::1]"].includes(hostname)) throw new Error(`Tests create databases only on a local Postgres, but DATABASE_URL points to ${hostname}`);
   const client = new pg.Client({ connectionString: urlOf("postgres") });
   await client.connect().catch((err: { code?: string }) => {
-    throw err.code === "ECONNREFUSED" ? new Error("Postgres is unavailable. Run `npm run db` (Docker) or `npm run db:local`.") : err;
+    throw err.code === "ECONNREFUSED" ? new Error("Postgres is unavailable. Run `npm run db` (Podman) or `npm run db:local`.") : err;
   });
   const drop = (name: string) => client.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
   const existing = await client.query<{ datname: string }>("SELECT datname FROM pg_database");
