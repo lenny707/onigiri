@@ -63,7 +63,7 @@ async function loadHistory() {
 }
 
 function renderActions(...buttons) {
-  actions.replaceChildren(...buttons, h("button", { type: "button", onclick: () => dialog.close() }, "Close"));
+  actions.replaceChildren(...buttons.filter(Boolean), h("button", { type: "button", onclick: () => dialog.close() }, "Close"));
 }
 
 function showDraft() {

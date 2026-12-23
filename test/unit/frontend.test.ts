@@ -47,6 +47,7 @@ function respond(path: string, method: string, body: any): [number, unknown] {
   }
   if (route === "/api/config") return [200, { version: server.version, config: server.config, mock: true, roles: [{ name: "orchestrator" }, { name: "analyst" }] }];
   if (route === "/api/config/versions") return [200, Array.from({ length: server.version }, (_, i) => ({ version: server.version - i, createdAt: START, runs: 0 }))];
+  if (route === `/api/config/versions/${server.version}`) return [200, { version: server.version, config: server.config }];
   if (route.startsWith("/api/config/versions/")) return route.endsWith("/1") ? [200, { version: 1, config: DEFAULT_CONFIG }] : [404, { error: "Config version not found" }];
   if (route === "/api/logs") return [200, server.logs];
   if (route === "/api/runs" && method === "POST") {
@@ -294,4 +295,15 @@ test("closing and leaving the page do not lose an edit, a foreign version is pic
   $("#settings form").dispatchEvent(new window.Event("submit", { cancelable: true }));
   $("#settings").dispatchEvent(new window.Event("click"));
   assert.equal($("#settings").open, false);
+});
+
+test("a session on the current config version opens it without a restore button", async () => {
+  server.runs = [run("current", "completed", { configVersion: server.version })];
+  await until(() => text("#runs").includes("Task current"), "history");
+  $("#runs .run").click();
+  await until(() => button("Config version", "#work"), "session page");
+  button("Config version", "#work").click();
+  await until(() => text("#settings-title").includes("read-only"), "viewing");
+  assert.equal(text("#settings .section-head .form-row"), "Back to currentClose");
+  button("Close", "#settings").click();
 });
