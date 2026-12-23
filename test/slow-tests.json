@@ -1,0 +1,3 @@
+{
+  "random sequences of operations do not break queue invariants": "20 random sequences are the main protection of the queue"
+}
