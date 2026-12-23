@@ -332,6 +332,7 @@ test("the Stop hook checks the checkout where the agent works and skips an uncha
 });
 
 test("commit runs types, linter and unit tests, push runs the full check, and an error stops them", () => {
+  execFileSync("git", ["-C", root, "symbolic-ref", "HEAD", "refs/heads/feature/a"]);
   for (const [hook, expected] of [["pre-commit", ["typecheck", "lint", "test:unit"]], ["pre-push", ["check"]]] as const) {
     copyFileSync(fileOf(`.githooks/${hook}`), join(root, hook));
     rmSync(join(root, "npm-calls"), { force: true });
@@ -341,6 +342,15 @@ test("commit runs types, linter and unit tests, push runs the full check, and an
     for (const name of expected) assert.ok(npmCalls().includes(`run -s ${name} []`));
     fakeNpm(1);
     assert.notEqual(spawnSync(join(root, hook), withFakeNpm(root)).status, 0);
+  }
+});
+
+test("a commit on main or stage is refused before the checks run", () => {
+  copyFileSync(fileOf(".githooks/pre-commit"), join(root, "pre-commit"));
+  fakeNpm(0);
+  for (const [branch, status] of [["main", 1], ["stage", 1], ["fix/main", 0]] as const) {
+    execFileSync("git", ["-C", root, "symbolic-ref", "HEAD", `refs/heads/${branch}`]);
+    assert.equal(spawnSync(join(root, "pre-commit"), withFakeNpm(root)).status, status);
   }
 });
 

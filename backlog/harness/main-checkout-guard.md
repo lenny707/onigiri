@@ -1,5 +1,5 @@
 ---
-status: todo
+status: done
 priority: medium
 ---
 # Keep agents from changing the main checkout
@@ -19,3 +19,7 @@ Refuse a commit on `main` in the pre-commit hook. Consider a `PreToolUse` hook t
 - [pool-config-versioning](../../.claude/sessions/2026-12-22-pool-config-versioning-10604e15.md): two sessions changed the same files
 - [feature-worktrees-and-quality-gates](../../.claude/sessions/2026-12-22-feature-worktrees-and-quality-gates-5611c6d7.md): a file changed between reading and writing
 - [documentation-layout](../../.claude/sessions/2026-12-23-documentation-layout-1a79bf17.md): work started from an uncommitted move
+
+## Result
+
+The pre-commit hook refuses commits on `main` and `stage`, and `scripts/protect-checkouts.mjs` refuses edits, Git commands and server starts in their checkouts. New worktrees start from `origin/stage`, so nobody needs to pull in the main checkout.

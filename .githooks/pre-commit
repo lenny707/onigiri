@@ -1,3 +1,9 @@
 #!/bin/sh
 unset $(git rev-parse --local-env-vars)
+case "$(git branch --show-current)" in
+  main | stage)
+    echo "Commits to main and stage are made only by merged pull requests. Create a branch: npm run wt:new -- <type>/<slug>" >&2
+    exit 1
+    ;;
+esac
 npm run -s typecheck && npm run -s lint && npm run -s test:unit
