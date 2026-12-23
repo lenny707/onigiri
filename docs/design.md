@@ -72,6 +72,7 @@ Reasons behind behavior that is not obvious from the code. Invariants are listed
 - Freshness compares the file's modification time with tool calls in the transcript, so a conversation without work needs no update.
 - The Stop hook blocks once per turn; if the journal is still wrong, it only shows a message, so a session cannot loop.
 - Journals live in the main checkout, so they survive `wt:rm`, are visible from every worktree, and never make `main` dirty.
+- A session started inside a worktree, for example by the desktop app, may not write to `.claude/` of the main checkout. A session that works in a worktree therefore keeps the journal there, and the hook copies it to the main checkout at the end of every turn, also an incomplete one. The newer file wins, so a journal edited in the main checkout is not overwritten. The worktree comes from `cwd` in the hook input: `CLAUDE_PROJECT_DIR` points to the main checkout even for such a session, and hooks run from there, so a change of a hook works only after it is merged.
 
 ## Backlog
 

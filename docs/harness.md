@@ -39,7 +39,7 @@ Rules and skills are requests to the model. Only hooks and lint checks enforce s
 
 ### Hooks
 
-- [session-journal](../scripts/session-journal.mjs): at session start gives the journal format, at the end of a turn requires a current journal
+- [session-journal](../scripts/session-journal.mjs): at session start gives the journal format, at the end of a turn requires a current journal and copies it from a worktree to the main checkout
 - [stop-check](../scripts/stop-check.sh): at the end of a turn runs the full check
 - [pre-commit](../.githooks/pre-commit): types, linter and unit tests
 - [pre-push](../.githooks/pre-push): the full check

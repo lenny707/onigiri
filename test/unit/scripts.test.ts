@@ -199,12 +199,51 @@ test("startup creates no file and tells the agent the name, the template and the
   assert.equal(journal("start", { session_id: undefined }).stdout, "");
 });
 
-test("a session in a worktree writes its journal to the main checkout", () => {
+function linkedWorktree() {
   execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"]);
   const path = join(root, "linked");
   execFileSync("git", ["-C", root, "worktree", "add", "-q", path]);
-  const { stdout } = spawnSync(process.execPath, [fileOf("scripts/session-journal.mjs"), "start"], { encoding: "utf8", input: JSON.stringify({ session_id: SESSION, cwd: path }), env: { ...process.env, CLAUDE_PROJECT_DIR: path } });
-  assert.ok(stdout.includes(`Create it as ${directory()}/`));
+  mkdirSync(join(path, "src"));
+  const inLinked = (command: string, input: object = {}) =>
+    spawnSync(process.execPath, [fileOf("scripts/session-journal.mjs"), command], { encoding: "utf8", input: JSON.stringify({ session_id: SESSION, cwd: join(path, "src"), ...input }), env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
+  return { drafts: join(path, ".claude", "sessions"), inLinked };
+}
+
+test("a session started in a worktree writes its journal there, and the hook copies it to the main checkout", () => {
+  const { drafts, inLinked } = linkedWorktree();
+  const started = inLinked("start").stdout;
+  assert.ok(started.includes(`Create it as ${drafts}/`));
+  assert.ok(started.includes(`"${directory()}"`));
+  const foreign = join(root, "foreign");
+  execFileSync("git", ["init", "-q", foreign]);
+  assert.ok(inLinked("start", { cwd: foreign }).stdout.includes(`Create it as ${directory()}/`));
+
+  write("linked/.claude/sessions/2020-01-01-other-99999999.md", "a journal of another session");
+  write("linked/.claude/sessions/2020-01-01-draft-0123abcd.md", entry({ topic: "first" }));
+  const past = transcript({ at: "2020-01-01T12:00:00Z" });
+  assert.equal(inLinked("stop", past).stderr, "");
+  assert.deepEqual(journals(), ["2020-01-01-first-0123abcd.md"]);
+
+  write("linked/.claude/sessions/2020-01-01-first-0123abcd.md", entry({ topic: "second", solution: "More." }));
+  assert.equal(inLinked("stop", past).stderr, "");
+  assert.deepEqual(journals(), ["2020-01-01-second-0123abcd.md"]);
+  const [draft, copy] = [drafts, directory()].map((path) => join(path, "2020-01-01-second-0123abcd.md")) as [string, string];
+  assert.match(readFileSync(copy, "utf8"), /More\./);
+  assert.equal(readFileSync(copy, "utf8"), readFileSync(draft, "utf8"));
+  assert.equal(statSync(copy).mtime.getTime(), statSync(draft).mtime.getTime());
+});
+
+test("a journal that exists only in the main checkout or is newer there is not lost", () => {
+  const { drafts, inLinked } = linkedWorktree();
+  save(entry({ solution: "Main." }));
+  const draft = join(drafts, "2020-01-01-draft-0123abcd.md");
+  assert.ok(inLinked("start", { source: "resume" }).stdout.includes(`Journal of this session: ${draft}`));
+  assert.match(readFileSync(draft, "utf8"), /Main\./);
+
+  write("linked/.claude/sessions/2020-01-01-draft-0123abcd.md", entry({ solution: "Old." }));
+  utimesSync(draft, new Date("2020-01-01"), new Date("2020-01-01"));
+  assert.equal(inLinked("stop", transcript({ at: "2020-01-01T12:00:00Z" })).stderr, "");
+  for (const path of [drafts, directory()]) assert.match(readFileSync(join(path, "2020-01-01-git-hooks-0123abcd.md"), "utf8"), /Main\./);
 });
 
 test("a conversation without work leaves no file, but work requires a journal", () => {
