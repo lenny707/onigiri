@@ -8,15 +8,15 @@ How a task is processed, how the code is divided into modules, and where new cod
 sequenceDiagram
     actor U as User
     participant Q as Postgres queue and sessions
-    participant O as opus-1
-    participant S as sonnet-1..3
-    U->>Q: orchestrator task, Opus model
+    participant O as orchestrator-1
+    participant S as sub-agent-1..3
+    U->>Q: orchestrator task
     O->>Q: claims task
     O->>O: decides to call spawn_agents
     O->>Q: saves session, waits, creates three tasks
     Note over O: available for other work
     par in parallel
-        S->>Q: claims tasks for its model
+        S->>Q: claims sub-agent tasks
         S->>Q: writes results
     end
     Note over Q: last result queues the orchestrator
@@ -39,7 +39,7 @@ stateDiagram-v2
     failed --> [*]
 ```
 
-Any unfinished task can be cancelled (`cancelled`). The `tasks` table stores role, model, prompt, and status. Agents claim work with `FOR UPDATE SKIP LOCKED`; `LISTEN/NOTIFY` signals new work, with one-second polling as a fallback. Pausing, persisting a session, creating child tasks, and moving to `waiting` happen in one transaction. Each model turn is independent; session history is stored in Postgres. Transient errors retry with backoff, and stale tasks return to the queue. Requests above `maxSubAgents` are rejected as a whole.
+Any unfinished task can be cancelled (`cancelled`). The `tasks` table stores role, model, prompt, and status. Agents claim work with `FOR UPDATE SKIP LOCKED`; `LISTEN/NOTIFY` signals new work, with one-second polling as a fallback. Pausing, persisting a session, creating child tasks, and moving to `waiting` happen in one transaction. Each model turn is independent; session history is stored in Postgres. Transient errors retry with backoff, and stale tasks return to the queue. Requests above `subAgents.maxParallel` are rejected as a whole.
 
 ## Modules
 

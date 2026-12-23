@@ -1,6 +1,6 @@
 # Agent pool
 
-A tool, not a business application: an orchestrator and sub-agents work through a queue in Postgres. The main value is correctness under failures and concurrency. The documents are listed in [README.md](README.md); the task flow is in [docs/architecture.md](docs/architecture.md).
+This repository is training in the AI SDLC, development carried out by agents, so the harness and the process matter as much as the application. The application is a tool, not a business application: an orchestrator and sub-agents work through a queue in Postgres. The main value is correctness under failures and concurrency. The documents are listed in [README.md](README.md); the task flow is in [docs/architecture.md](docs/architecture.md).
 
 ## You are one in a line of agents
 
