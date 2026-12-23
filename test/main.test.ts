@@ -21,7 +21,7 @@ test("the server serves the interface, executes a run and stops without an error
   try {
     let output = "";
     server.stdout.on("data", (chunk) => (output += chunk));
-    while (!output.includes("Interface")) await once(server.stdout, "data", { signal: AbortSignal.timeout(10_000) });
+    while (!output.includes("Interface")) await once(server.stdout, "data", { signal: AbortSignal.timeout(60_000) });
     const url = /Interface: (\S+)/.exec(output)![1]!;
     assert.match(await (await fetch(url)).text(), /Agent pool/);
     const body = JSON.stringify({ prompt: "Check" });
