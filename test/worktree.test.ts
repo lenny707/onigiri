@@ -11,7 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseEnv, promisify } from "node:util";
 import pgClient from "pg";
-import { openPostgres } from "./support.ts";
+import { openPostgres, randomFirstPort } from "./support.ts";
 import { withLock } from "../scripts/lib/postgres.ts";
 
 const run = promisify(execFile);
@@ -21,6 +21,7 @@ const tsx = import.meta.resolve("tsx");
 const tag = `test-${randomBytes(4).toString("hex")}`;
 const slugOf = (name: string) => `${tag}-${name}`;
 const [runSearch, darkTheme, keepWork, broken] = ["run-search", "dark-theme", "keep-work", "broken"].map(slugOf) as [string, string, string, string];
+const firstPort = randomFirstPort();
 const databaseOf = (slug: string) => `pipe_wt_${slug.replaceAll("-", "_")}`;
 
 let pg: Awaited<ReturnType<typeof openPostgres>>;
@@ -33,7 +34,7 @@ const commit = (dir: string, message: string) => {
   execFileSync("git", ["-C", dir, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", message]);
 };
 const worktree = (...args: string[]) =>
-  run(process.execPath, ["--import", tsx, script("worktree"), ...args], { cwd: repo, env: { ...process.env, DATABASE_URL: databaseUrl } });
+  run(process.execPath, ["--import", tsx, script("worktree"), ...args], { cwd: repo, env: { ...process.env, DATABASE_URL: databaseUrl, WORKTREE_FIRST_PORT: String(firstPort) } });
 const pathOf = (slug: string) => join(repo, ".claude", "worktrees", slug);
 const envOf = (slug: string) => parseEnv(readFileSync(join(pathOf(slug), ".env"), "utf8"));
 const writeSeed = (command: string) => {
@@ -79,6 +80,7 @@ test("a worktree gets a branch, its own database and port, and is removed comple
   assert.equal(readFileSync(join(pathOf(runSearch), "seeded"), "utf8"), first.DATABASE_URL);
   assert.equal(first.CLAUDE_BIN, "/opt/claude");
   assert.notEqual(first.PORT, second.PORT);
+  for (const { PORT } of [first, second]) assert.ok(Number(PORT) >= firstPort && Number(PORT) < firstPort + 900);
 
   await worktree("rm", runSearch);
   await worktree("rm", darkTheme);
