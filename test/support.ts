@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import pg from "pg";
 import { parsePoolConfig, type PoolConfig } from "../src/config/schema.ts";
@@ -8,6 +8,8 @@ if (existsSync(".env")) process.loadEnvFile(".env");
 
 const PREFIX = "pipe_test_";
 const ABANDONED_AFTER_MS = 3_600_000;
+
+export const randomFirstPort = () => randomInt(10_000, 31_000);
 
 export async function openPostgres() {
   const urlOf = (database: string) => Object.assign(new URL(process.env.DATABASE_URL || DEFAULT_DATABASE_URL), { pathname: `/${database}` }).href;
